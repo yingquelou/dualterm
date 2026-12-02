@@ -61,6 +61,12 @@ app/src/main/
 
 窗口尺寸由 `onSizeChanged` 算出行列后 `ioctl(TIOCSWINSZ)`，否则全屏 TUI 会按 80x24 绘制。
 
+**提示符的坑**：`Shells.localEnv` 里设了 `PS1`，但 Android 的 mksh 启动时会读
+`/system/etc/mkshrc`，那文件无条件重设 `PS1`（`${|…}$HOSTNAME:${PWD:-?} ${PS1} `），
+我们设的值被覆盖成空 `HOSTNAME` 开头的 `:/data/…`。修法是 `ENV=/dev/null` 挡住 rc，
+并把 `PS1` 换成 mksh 认的写法 `${PWD:-?} $ `——mksh 的 PS1 只展开 `!` 和 `$`，
+bash 风格的 `\w` / `\$` 会原样打出来。
+
 ## 终端应答
 
 只画屏不够，`TerminalEmulator` 还要回应三类查询，否则对端会一直等待：
@@ -81,7 +87,8 @@ app/src/main/
 
 **只画可视窗口**：`drawLine` 遍历 `[xOffset, xOffset + gridCols + 1)` 而不是
 `[0, contentCols)`。行宽可以远大于屏幕（不折行 1024 列），画整行等于每行让 Skia
-排版一千个字再被 `clipRect` 裁掉，真机一帧 13.3ms；只画窗口后 1.65ms（数据见
+排版一千个字再被 `clipRect` 裁掉，真机一帧 13.3ms；只画窗口后 1.65ms，再把每帧
+重复的状态改动集中到绘制之前（见下段「一帧分三段」），降到 1.29ms（数据见
 `docs/dev/performance.md`）。窗口起点落在宽字符的占位尾格（码点 0）上时退一格，
 从字符头开始画，否则左边会缺半个字。
 
@@ -89,6 +96,24 @@ app/src/main/
 
 整帧绘制与光标绘制都在 `synchronized (emulator)` 内完成，避免读到被 `append` 改到一半的屏幕状态。内容指纹（读屏用）也在同一把锁里算，但**只在读屏开启时**算、
 并且只算到内容右缘——关着的时候每帧对 1024 格做一次 `hash*31` 纯属白烧。
+
+**一帧分三段**（`onDraw`）：`syncViewport()` → 内容层 → `drawOverlays()`。
+
+- `syncViewport()` 把「会改状态」的事一次做完：`anchorToContent`（后台输出不推走视口）、
+  `followCursorX`（光标横向跟随）、`updateVisibleContentRight`（横向上限）、
+  `clampXOffset`。以前这些散在绘制循环里，画到一半才把 `xOffset` 夹小，只能整帧画完
+  再 `postInvalidateOnAnimation()` 补一帧；现在绘制阶段纯读状态，不需要补帧。
+- 内容层在锁内，`clipRect` 到网格区、`translate` 到 `xOffset` 对应列，逐行 `drawLine`，
+  光标与选区高亮也在这一层。`canvas.restore()` 之后才进覆盖层。
+- 覆盖层（选区手柄、浮动条、上滚胶囊）在锁外，坐标就是屏幕坐标，用**独立的
+  `uiPaint`**；`textPaint` 只服务网格字符。共用一支画笔时装饰层要临时改字号/颜色，
+  靠每处「画完手工恢复」，漏一处就串味（改字号后整屏文字集体变小就是这么来的）。
+
+另外两个细节：`setTextStyle(color, bold, underline, strike)` 记住上次真正设下去的值，
+变了才调 Paint setter（彩色输出时一行几十段同色文本，原来每段都刷一遍 Skia 的字形
+缓存键）；列坐标走 `colX[]` 整数边界表（`computeGrid` 重建），相邻背景段共用同一个
+整数边界，字宽带小数也不会漏 1px 竖缝，`clipRect`/`translate` 同口径取整后最右一列
+不缺半像素。
 
 ## 视口与滚动
 
@@ -109,9 +134,10 @@ app/src/main/
 - **横向视口**：`xOffset`（列）与 `scrollOffset` 并列。绘制时在 `onDraw` 里对内容区
   做一次 `clipRect` + `translate(-xOffset*cellWidth)`，行、背景色块、选区、光标一起
   平移——逐处加偏移会漏，宽字符与 run 拆分的坐标都在 `drawLine` 内部算。上限按
-  **当前屏幕里最宽的行**（`visibleContentRight`，每帧反向扫最后一个非空白格）而不是
-  存储宽：1024 列存储下，内容只有几十列时按存储宽算能一路拖进纯空白区，用户会以为
-  内容丢了。拖动与 fling 都是二维的（X/Y 同时推进），手指左滑 = 看右侧。
+  **当前屏幕里最宽的行**（`visibleContentRight`，在 `syncViewport` 里统计；内容宽等于
+  可视宽时直接跳过，默认「跟随屏幕」等于不花钱）而不是存储宽：1024 列存储下，内容只有
+  几十列时按存储宽算能一路拖进纯空白区，用户会以为内容丢了。拖动与 fling 都是二维的
+  （X/Y 同时推进），手指左滑 = 看右侧。
 - **光标横向跟随与手势让位**：`followCursorX` 只在「看最新输出（`scrollOffset == 0`）
   + 光标列变了 + 不在拖动/惯性中」时改 `xOffset`，把光标拉回可视区；不然长行输入是盲打。
   手势期间必须让位（拖动与 fling 都在写 `xOffset`，两边一起改会互相打架），所以拖动/惯性

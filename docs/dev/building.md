@@ -41,6 +41,8 @@ gradle assembleDebug           # 等价，跳过 wrapper 下载
 
 七套测试都不需要设备，用桌面 JVM 直接跑。除 EmuTest 外，其余用 `android.jar` 作编译桩（只为类加载，不调用桩方法）。CI 的发布流水线会在打包前跑全七套。
 
+> `android.jar` 要同时出现在**编译**与**运行**两个 `-cp` 里：运行期 `ImportTest` / `RegistryTest` 会加载 `org.json.*`、`KbdTest` 会加载 `TerminalView` 里的静态方法，缺了就是 `NoClassDefFoundError`。桩方法只要不被调用就不会抛 `Stub!`。
+
 **终端仿真器**（纯 Java，无依赖）：
 
 ```bash
