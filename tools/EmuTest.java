@@ -810,6 +810,77 @@ public class EmuTest {
         check("wide reflow joins wrapped rows back", lineText(narrow, 0).startsWith(s200),
                 "len=" + lineText(narrow, 0).trim().length());
 
+        // 28) 鲁棒性：极端尺寸往返不能丢内容（分屏拖到最小再回来）
+        e = new TerminalEmulator(80, 24, 200, 0xFFE6E6E6, 0xFF101014);
+        feed(e, "\u001b[2J\u001b[H");
+        for (int i = 0; i < 20; i++) {
+            feed(e, "row" + i + "\r\n");
+        }
+        feed(e, "$ tail-marker");
+        e.resize(10, 2);
+        check("tiny resize keeps cursor on screen",
+                e.getCursorRow() >= 0 && e.getCursorRow() < 2,
+                "row=" + e.getCursorRow());
+        e.resize(80, 24);
+        String joined = "";
+        for (int r = 0; r < 24; r++) {
+            joined += lineText(e, r).trim();
+        }
+        check("tiny resize roundtrip keeps text", joined.contains("tail-marker"),
+                "missing tail-marker, joined=" + joined);
+
+        // 29) 鲁棒性：UTF-8 被切在两个 append 之间时不能出替换字符
+        e = mk();
+        byte[] zh = "中".getBytes(StandardCharsets.UTF_8);
+        e.append(new byte[]{zh[0], zh[1]}, 2);
+        check("split utf8 holds the partial codepoint",
+                lineText(e, 0).trim().isEmpty(), "row0=[" + lineText(e, 0) + "]");
+        e.append(new byte[]{zh[2]}, 1);
+        check("split utf8 completes after second chunk",
+                lineText(e, 0).startsWith("中"), "row0=[" + lineText(e, 0) + "]");
+
+        // 30) 鲁棒性：非法字节收敛成一个替换字符，不把后续文本吃掉
+        e = mk();
+        e.append(new byte[]{(byte) 0x80, 'O', 'K'}, 3);
+        check("lone continuation byte becomes one replacement",
+                lineText(e, 0).startsWith("\uFFFDOK"), "row0=[" + lineText(e, 0) + "]");
+
+        // 31) 鲁棒性：trimScrollback 只砍最老的，全局行号继续单调
+        e = mk();
+        for (int i = 0; i < 60; i++) {
+            feed(e, "L" + i + "\r\n");
+        }
+        int sbBefore2 = e.getScrollbackCount();
+        long evictedBefore2 = e.getEvictedRows();
+        e.trimScrollback(5);
+        check("trimScrollback keeps the newest rows",
+                e.getScrollbackCount() == 5
+                        // 60 行 + 末尾换行：屏幕上还留着最后 4 行（L57–L59 + 空行），
+                        // 所以历史末尾是 L56
+                        && textOf(e.getScrollbackLine(4)).trim().endsWith("L56"),
+                "sb=" + e.getScrollbackCount() + " last=[" 
+                        + textOf(e.getScrollbackLine(e.getScrollbackCount() - 1)) + "]");
+        check("trimScrollback advances evictedRows",
+                e.getEvictedRows() > evictedBefore2,
+                "before=" + evictedBefore2 + " after=" + e.getEvictedRows()
+                        + " sbBefore=" + sbBefore2);
+
+        // 32) 鲁棒性：不折行的 1024 列仍按列折行，长行不会撑爆行数组
+        e = new TerminalEmulator(1024, 4, 50, 0xFFE6E6E6, 0xFF101014);
+        StringBuilder bigLine = new StringBuilder();
+        for (int i = 0; i < 3000; i++) {
+            bigLine.append((char) ('a' + i % 26));
+        }
+        feed(e, bigLine.toString());
+        boolean allFit = true;
+        for (int r = 0; r < 4; r++) {
+            allFit &= e.getLine(r).text.length == 1024;
+        }
+        check("1024-col screen wraps a 3000-char line into full rows",
+                allFit && lineText(e, 0).startsWith("abcdefghij")
+                        && lineText(e, 2).length() == 1024,
+                "rows=" + e.getRows() + " lens=" + e.getLine(0).text.length);
+
         System.out.println(fails == 0 ? "ALL PASS" : fails + " FAILURES");
         System.exit(fails == 0 ? 0 : 1);
     }
