@@ -750,7 +750,7 @@ ${PS1} `），把我们设的值覆盖成了空 `HOSTNAME` 打头；而 `Shells`
 2. **`TerminalEmulator` 保持纯 Java**：桌面 EmuTest 是唯一的模拟器回归手段，
    引入 Android 类型等于放弃回归。
 3. **APK 体积**：rootfs 已移出包（2026-11），零依赖后基线是 **541KB**
-   （554,100 字节，3.12.0 试构建；撤依赖前一度到过 1.9MB，见上一条）。大头是三 ABI
+   （554,104 字节，v3.12.0；撤依赖前一度到过 1.9MB，见上一条）。大头是三 ABI
    各一份 proot（jniLibs，约 397KB）。往 assets/nativeLibrary 塞任何东西都先算 ×3；
    图标是矢量（每个 300 字节级），别为省这点体积退回位图。
 4. **会话层是多 tab**：会话 id = 根进程 pid，`tabs`（LinkedHashMap）是唯一
