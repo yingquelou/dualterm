@@ -180,6 +180,15 @@ public final class TerminalEmulator {
     /** 已逐出的头部攒到这么多行才整体压缩一次，避免每行一次 O(n) 搬移。 */
     private static final int SCROLLBACK_COMPACT_THRESHOLD = 1024;
 
+    /**
+     * 内容列宽超过这个值才在入 scrollback 时裁掉行尾空白。
+     *
+     * <p>窄屏（一百多列）每行本来就只有两三 KB，裁一次算一次分配不划算；
+     * 宽存储（「不折行」1024 列）不裁的话每行固定 16KB，3000 行就是 48MB。
+     * 裁过的是「短行」，长度小于 cols，渲染与 reflow 都按 text.length 处理。
+     */
+    private static final int SCROLLBACK_TRIM_COLS = 256;
+
     private int cursorRow;
     private int cursorCol;
     private boolean cursorVisible = true;
@@ -473,8 +482,8 @@ public final class TerminalEmulator {
                 if (e < accLen && e - 1 > s && aText[e] == 0) {
                     e--;
                 }
-                Line nl = new Line(newCols);
                 int n = e - s;
+                Line nl = new Line(Math.max(1, n));
                 System.arraycopy(aText, s, nl.text, 0, n);
                 System.arraycopy(aFg, s, nl.fg, 0, n);
                 System.arraycopy(aBg, s, nl.bg, 0, n);
@@ -484,12 +493,12 @@ public final class TerminalEmulator {
                         nl.extra()[k - s] = aExtra[k];
                     }
                 }
-                for (int k = n; k < newCols; k++) {
-                    nl.text[k] = ' ';
-                    nl.fg[k] = defaultFg;
-                    nl.bg[k] = defaultBg;
+                if (n == 0) {
+                    nl.text[0] = ' ';
+                    nl.fg[0] = defaultFg;
+                    nl.bg[0] = defaultBg;
                 }
-                repairWide(nl, 0, newCols - 1);
+                repairWide(nl, 0, nl.text.length - 1);
                 nl.wrapped = e < accLen;
                 out.add(nl);
                 s = e;
@@ -522,7 +531,9 @@ public final class TerminalEmulator {
         mainLines = new Line[rows];
         for (int r = 0; r < rows; r++) {
             if (r < screenCount) {
-                mainLines[r] = out.get(screenStart + r);
+                // 重新折行产出的行按实际内容分配（短行）；上屏的一律补满宽，
+                // 屏幕行是写入目标，putChar 会直接按 cursorCol 索引
+                mainLines[r] = widen(out.get(screenStart + r), newCols);
             } else {
                 mainLines[r] = new Line(newCols);
                 mainLines[r].blank(newCols, defaultFg, defaultBg);
@@ -595,7 +606,9 @@ public final class TerminalEmulator {
         }
         int sbBefore = sbSize();
         for (int i = 0; i < pull; i++) {
-            out[i] = sbGet(sbBefore - pull + i);
+            // scrollback 里可能是裁过尾部空白的短行；拉回屏幕前必须补满宽，
+            // 否则 putChar 原地写入会越界（屏幕行是写入目标，长度必须 == cols）
+            out[i] = widen(sbGet(sbBefore - pull + i), cols);
         }
         for (int i = 0; i < pull; i++) {
             scrollback.remove(scrollback.size() - 1);
@@ -603,7 +616,7 @@ public final class TerminalEmulator {
         for (int r = pull; r < newRows; r++) {
             int from = r - pull + dropTop;
             if (from < rows) {
-                out[r] = src[from];
+                out[r] = widen(src[from], cols);
             } else {
                 out[r] = new Line(cols);
                 out[r].blank(cols, defaultFg, defaultBg);
@@ -2301,8 +2314,17 @@ public final class TerminalEmulator {
         if (maxScrollback <= 0) {
             return;
         }
-        if (line.text.length != cols) {
+        // 短行（长度 < cols）是合法状态：宽存储模式（不折行）下入库前会裁掉尾部空白，
+        // 只有超宽行才是异常。屏幕行始终满宽，所以这里不会把短行放到屏幕上。
+        if (line.text.length > cols) {
             return;
+        }
+        if (cols > SCROLLBACK_TRIM_COLS) {
+            Line trimmed = trimToContent(line);
+            if (trimmed != line) {
+                recycle(line);
+                line = trimmed;
+            }
         }
         scrollback.add(line);
         // 逐出只推进逻辑头（O(1)）：原来每行一次 remove(0) 要搬 3000 个引用，
@@ -2329,9 +2351,80 @@ public final class TerminalEmulator {
 
     /** 逐出的行进回收池，供 {@link #newLine()} 复用；池最多留 maxScrollback 条。 */
     private void recycle(Line line) {
-        if (line != null && line.text.length == cols && linePool.size() < maxScrollback) {
+        if (line != null && line.text.length == cols && linePool.size() < poolLimit()) {
             linePool.addLast(line);
         }
+    }
+
+    /**
+     * 行池上限。宽存储模式下一条满宽行就是十几 KB，按 maxScrollback（3000）留池
+     * 等于几十 MB 常驻；池只需要覆盖「滚屏时进一条出一条」的复用，几百条足够。
+     */
+    private int poolLimit() {
+        return Math.min(maxScrollback, Math.max(64, rows * 4));
+    }
+
+    /**
+     * 把满宽行裁成「只到最后一个可见格」的短行，省掉行尾空白。
+     *
+     * <p>只裁真正的填充空白（空格 + 默认背景 + 无属性 + 无组合字符）；
+     * 带自定义背景的空格是 BCE 画的色块，裁掉会把颜色弄丢。
+     */
+    private Line trimToContent(Line line) {
+        int end = line.text.length;
+        while (end > 0 && isTrailingPadding(line, end - 1)) {
+            end--;
+        }
+        if (end == line.text.length && end > 0) {
+            return line;
+        }
+        Line t = new Line(Math.max(1, end));
+        if (end == 0) {
+            // 纯空行：留一格空格，让 isBlankLine / 渲染都按「空白」处理
+            t.text[0] = ' ';
+            t.fg[0] = defaultFg;
+            t.bg[0] = defaultBg;
+        } else {
+            System.arraycopy(line.text, 0, t.text, 0, end);
+            System.arraycopy(line.fg, 0, t.fg, 0, end);
+            System.arraycopy(line.bg, 0, t.bg, 0, end);
+            System.arraycopy(line.attr, 0, t.attr, 0, end);
+            if (line.extra != null) {
+                for (int i = 0; i < end; i++) {
+                    if (line.extra[i] != null) {
+                        t.extra()[i] = line.extra[i];
+                    }
+                }
+            }
+        }
+        t.wrapped = line.wrapped;
+        return t;
+    }
+
+    /**
+     * 把（可能是短行的）行补成满宽，供「从 scrollback 拉回屏幕」的路径使用。
+     * 屏幕行会被原地写入（putChar 直接写 text[cursorCol]），必须是满宽数组。
+     */
+    private Line widen(Line line, int toCols) {
+        if (line.text.length >= toCols) {
+            return line;
+        }
+        Line w = new Line(toCols);
+        w.blank(toCols, defaultFg, defaultBg);
+        int n = line.text.length;
+        System.arraycopy(line.text, 0, w.text, 0, n);
+        System.arraycopy(line.fg, 0, w.fg, 0, n);
+        System.arraycopy(line.bg, 0, w.bg, 0, n);
+        System.arraycopy(line.attr, 0, w.attr, 0, n);
+        if (line.extra != null) {
+            for (int i = 0; i < n; i++) {
+                if (line.extra[i] != null) {
+                    w.extra()[i] = line.extra[i];
+                }
+            }
+        }
+        w.wrapped = line.wrapped;
+        return w;
     }
 
     /**

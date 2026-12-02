@@ -252,6 +252,8 @@ public class MainActivity extends Activity
         });
         terminal.setFontRange(fontMinSp(), fontMaxSp());
         terminal.setTextSizeSp(prefs.getInt("font_size", 13));
+        // 行宽：0 = 跟随屏幕（默认），-1 = 不折行，正数 = 固定列宽（不小于屏幕列数）
+        terminal.setWrapColumns(prefs.getInt("wrap_cols", 0));
         // 选区手柄尺寸：指腹触屏时指甲会遮住手柄，长度/大小按人可调（菜单「外观」）
         terminal.setHandleMetrics(
                 prefs.getInt("handle_stem_dp", 9),
@@ -702,7 +704,9 @@ public class MainActivity extends Activity
 
     private void startSession(String sessionMode, String container, LaunchSpec spec) {
         int rows = Math.max(3, terminal.getGridRows());
-        int cols = Math.max(20, terminal.getGridCols());
+        // 会话按「内容列宽」建（emulator 的 cols）；PTY 宽度可能更窄（不折行模式），
+        // setSession 里的第一次网格同步会把它纠正过来
+        int cols = Math.max(20, terminal.getContentCols());
         TermSession session = new TermSession(spec, rows, cols, 3000, this);
         // 后台起的会话（通知点回来之前/重建后）一开始就按节流跑
         session.setThrottled(!activityVisible);
@@ -865,7 +869,8 @@ public class MainActivity extends Activity
             terminal.setViewportAnchor(tab.viewportAnchor);
         }
         terminal.requestFocus();
-        session.resize(terminal.getGridRows(), terminal.getGridCols());
+        session.resize(terminal.getGridRows(),
+                terminal.getContentCols(), terminal.getPtyCols());
         // 切到一个已经退出的会话（比如刚才 crash 掉的那个）也要把结束条显示出来
         if (!session.isRunning()) {
             showExitBar(lastExitCode);
@@ -1013,10 +1018,11 @@ public class MainActivity extends Activity
     /* -------------------- TerminalView 回调 -------------------- */
 
     @Override
-    public void onGridChanged(int rows, int cols) {
+    public void onGridChanged(int rows, int contentCols, int ptyCols) {
         TermSession session = terminal.getSession();
         if (session != null) {
-            session.resize(rows, cols);
+            // 内容列宽与 PTY 列宽可能不同（不折行模式：屏幕模型宽、程序按屏幕宽排版）
+            session.resize(rows, contentCols, ptyCols);
         }
         updateStatus(null);
     }
@@ -1084,7 +1090,8 @@ public class MainActivity extends Activity
             // 顶栏右侧再写一遍纯属重复。早先试过「按 title 去重」，那是自找麻烦：
             // title（"容器 · v24"）和 chip 文本是两套字符串，还得为 Docker 的
             // 「（Docker）」尾巴写规则。不显示就没有重复可去。
-            sb.append(terminal.getGridCols()).append('x').append(terminal.getGridRows());
+            // 列数报「内容列宽」（程序看到的宽度）；行宽大于屏幕时这也提示了可横向拖动
+            sb.append(terminal.getContentCols()).append('x').append(terminal.getGridRows());
             // 字号跟着行列数一起变，捏合时看这里就知道停在几号（用户反馈：光看字猜不出 sp 值）
             sb.append(" · ").append(terminal.getTextSizeSp()).append("sp");
             if (session.getPid() > 0) {
@@ -1490,6 +1497,58 @@ public class MainActivity extends Activity
      * 保持字母直发。「始终」给候选画在自己窗口里的输入法、以及 API 30 以下用；
      * 「从不」保留「硬键盘敲命令 + 软键盘点拼音」的混用通路。
      */
+    private String wrapColsLabel() {
+        int v = prefs.getInt("wrap_cols", 0);
+        if (v == TerminalView.WRAP_NO_WRAP) {
+            return "不折行（横向拖动）";
+        }
+        return v > 0 ? v + " 列" : "跟随屏幕";
+    }
+
+    /**
+     * 行宽。三档语义：
+     *
+     * <ul>
+     *   <li><b>跟随屏幕</b>：折行宽度 = 屏幕列数，与旧行为一致（默认）。</li>
+     *   <li><b>固定列宽</b>：逻辑行超过该宽度才折行；屏幕比它窄时横向拖动看右侧。
+     *       程序也按这个宽度排版（`ls`、`ps` 的输出宽度跟着变）。</li>
+     *   <li><b>不折行</b>：一行有内容就不折，屏幕模型按 1024 列存，横向拖动查看。
+     *       程序仍按屏幕宽排版，超宽只来自程序自己不知道宽度的输出（cat 长行、
+     *       日志、JSON），所以 vim 之类全屏应用不会被拉成 1024 列。</li>
+     * </ul>
+     */
+    private void showWrapColsDialog() {
+        final String[] labels = new String[]{
+                "跟随屏幕（默认）",
+                "80 列", "100 列", "120 列", "160 列", "200 列",
+                "不折行（横向拖动查看）",
+        };
+        final int[] values = new int[]{
+                0, 80, 100, 120, 160, 200, TerminalView.WRAP_NO_WRAP,
+        };
+        int cur = prefs.getInt("wrap_cols", 0);
+        int idx = 0;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == cur) {
+                idx = i;
+                break;
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("终端行宽")
+                .setSingleChoiceItems(labels, idx, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        prefs.edit().putInt("wrap_cols", values[which]).apply();
+                        terminal.setWrapColumns(values[which]);
+                        dialog.dismiss();
+                        toast("终端行宽：" + labels[which]);
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private void showImeTakeoverDialog() {
         final String[] labels = new String[]{
                 "自动（输入法界面可见时接管）",
@@ -1604,8 +1663,9 @@ public class MainActivity extends Activity
         groups.add(new MenuSheet.Group("外观",
                 new String[]{fullscreen ? "退出全屏" : "全屏模式", "字号 +", "字号 -",
                         "终端字号范围：" + fontMinSp() + "–" + fontMaxSp() + "sp",
+                        "终端行宽：" + wrapColsLabel(),
                         "选区手柄：" + handleMetricsLabel()},
-                new int[]{11, 5, 6, 22, 27}));
+                new int[]{11, 5, 6, 22, 30, 27}));
         groups.add(new MenuSheet.Group("设置",
                 new String[]{
                         prefs.getBoolean("root", false) ? "Root Shell：开" : "Root Shell：关",
@@ -1695,6 +1755,9 @@ public class MainActivity extends Activity
                 return true;
             case 22:
                 showFontRangeDialog();
+                return true;
+            case 30:
+                showWrapColsDialog();
                 return true;
             case 27:
                 showHandleMetricsDialog();

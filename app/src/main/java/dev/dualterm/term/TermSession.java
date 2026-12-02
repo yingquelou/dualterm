@@ -223,15 +223,29 @@ public final class TermSession {
         NativePty.write(f, data, offset, len);
     }
 
-    /** UI 尺寸变化时调用，同步 PTY 行列数并调整屏幕模型。 */
+    /** UI 尺寸变化时调用，同步 PTY 行列数并调整屏幕模型（内容列宽 = PTY 列宽）。 */
     public void resize(int rows, int cols) {
-        if (rows <= 0 || cols <= 0) {
+        resize(rows, cols, cols);
+    }
+
+    /**
+     * 行宽与 PTY 宽度分离的尺寸同步。
+     *
+     * <p>`contentCols` 是屏幕模型的行宽（emulator 的 cols），`ptyCols` 是报给子进程的
+     * 列数。两者相等时就是传统终端；行宽大于 PTY 宽度时（「不折行」模式），程序仍按
+     * 屏幕宽度排版，而屏幕模型允许一行存到更宽，超出可视区的部分靠横向拖动查看。
+     *
+     * @param contentCols 屏幕模型列数（&gt;= ptyCols）
+     * @param ptyCols      报给子进程的列数（程序按它排版、发 SIGWINCH）
+     */
+    public void resize(int rows, int contentCols, int ptyCols) {
+        if (rows <= 0 || contentCols <= 0 || ptyCols <= 0) {
             return;
         }
-        emulator.resize(cols, rows);
+        emulator.resize(contentCols, rows);
         int f = fd;
         if (f >= 0) {
-            NativePty.setWindowSize(f, rows, cols);
+            NativePty.setWindowSize(f, rows, ptyCols);
         }
     }
 

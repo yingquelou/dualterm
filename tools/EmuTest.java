@@ -769,6 +769,47 @@ public class EmuTest {
                         && clr.getEvictedRows() == evictedBefore + scrollLine,
                 "evicted " + evictedBefore + "->" + clr.getEvictedRows() + " sb=" + scrollLine);
 
+        // 29) 宽存储（「不折行」模式）：1024 列下行不折，内容完整留在一行
+        final int FG = 0xFFE6E6E6;
+        final int BG = 0xFF101014;
+        TerminalEmulator wide = new TerminalEmulator(1024, 4, 100, FG, BG);
+        String s200 = repeat('x', 200);
+        feed(wide, s200);
+        check("wide cols keep 200 chars on one row",
+                lineText(wide, 0).startsWith(s200) && wide.getCursorRow() == 0,
+                "row=" + wide.getCursorRow());
+
+        // 30) 短行（入 scrollback 时裁了尾部空白）拉回屏幕后必须补宽，才能原地写入
+        TerminalEmulator shortSb = new TerminalEmulator(1024, 3, 100, FG, BG);
+        for (int i = 0; i < 5; i++) {
+            feed(shortSb, "line" + i + "\r\n");
+        }
+        int sbWide = shortSb.getScrollbackCount();
+        check("wide cols push lines into scrollback", sbWide > 0, "sb=" + sbWide);
+        boolean pulled = true;
+        try {
+            shortSb.resize(1024, 8);
+            feed(shortSb, "Z");
+        } catch (Throwable t) {
+            pulled = false;
+        }
+        check("pulled-back short line widened before write", pulled, "");
+        check("pulled-back content intact", lineText(shortSb, 0).startsWith("line0"),
+                lineText(shortSb, 0).trim());
+
+        // 31) 宽 → 窄 reflow：长逻辑行按新宽度折成续行，内容不丢
+        TerminalEmulator narrow = new TerminalEmulator(1024, 4, 100, FG, BG);
+        feed(narrow, s200);
+        narrow.resize(80, 4);
+        check("narrow reflow splits the wide line", lineText(narrow, 0).equals(repeat('x', 80))
+                        && lineText(narrow, 1).equals(repeat('x', 80)),
+                "r0=" + lineText(narrow, 0).length() + " r1=" + lineText(narrow, 1).length());
+
+        // 32) 窄 → 宽 reflow：续行按软换行标记拼回一行
+        narrow.resize(1024, 4);
+        check("wide reflow joins wrapped rows back", lineText(narrow, 0).startsWith(s200),
+                "len=" + lineText(narrow, 0).trim().length());
+
         System.out.println(fails == 0 ? "ALL PASS" : fails + " FAILURES");
         System.exit(fails == 0 ? 0 : 1);
     }

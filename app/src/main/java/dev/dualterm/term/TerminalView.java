@@ -45,7 +45,14 @@ import android.view.ScaleGestureDetector;
 public class TerminalView extends View {
 
     public interface GridListener {
-        void onGridChanged(int rows, int cols);
+        /**
+         * 网格变化，交给外层同步会话尺寸。
+         *
+         * @param rows        可视行数
+         * @param contentCols 内容列宽（仿真器 cols），可能大于可视列数
+         * @param ptyCols     报给子进程的列数（程序按它排版）
+         */
+        void onGridChanged(int rows, int contentCols, int ptyCols);
     }
 
     public interface ModifierWatcher {
@@ -140,6 +147,37 @@ public class TerminalView extends View {
     private boolean ctrlDown;
     private boolean altDown;
 
+    /* -------------------- 行宽与横向视口 -------------------- */
+
+    /**
+     * 内容列宽 = 仿真器的 cols，也是 PTY 的排版宽度的上限。
+     *
+     * <p>默认等于可视列数 {@link #gridCols}（现状行为）；配了固定行宽或「不折行」时
+     * 大于可视列数，多出来的列靠 {@link #xOffset} 横向平移查看。
+     */
+    private int contentCols = 80;
+
+    /** 水平视口偏移（列）。0 = 显示最左侧；上限 = contentCols - gridCols。 */
+    private int xOffset;
+
+    /** 上一帧的光标列：只有它变了才做横向跟随，手动平移不会被打断。 */
+    private int followLastCol = -1;
+
+    /** 行宽配置：0 = 跟随屏幕；{@link #WRAP_NO_WRAP} = 不折行；N = 固定列宽。 */
+    private int wrapColsPref;
+
+    public static final int WRAP_NO_WRAP = -1;
+
+    /**
+     * 「不折行」的存储上限。不是无限：每行按 cols 定长分配，1024 列一行 16KB，
+     * 屏幕行有几十条就是几百 KB；再往上翻倍收益很小（真实日志行极少超过这个宽度）。
+     * 超过上限的极长行仍会折行。
+     */
+    static final int NO_WRAP_COLS = 1024;
+
+    /** 尺寸变化去抖：键盘起落是逐帧改变高度的动画，每帧都 reflow 会反复重排内容。 */
+    private static final long GRID_DEBOUNCE_MS = 80;
+
     /** 外接全尺寸键盘（活动层探测后告知）——输入法接管硬键盘的前提。 */
     private boolean externalKbd;
     /** 接管中：硬键盘字母进输入法组词，回车等键在组词期间一并让路。 */
@@ -179,6 +217,8 @@ public class TerminalView extends View {
 
     private float downY;
     private float lastY;
+    private float downX;
+    private float lastX;
     private boolean dragging;
 
     /**
@@ -188,6 +228,8 @@ public class TerminalView extends View {
     private Scroller scroller;
     /** 上一帧已消费的 scroller Y；只把位移增量加到 scrollOffset，避免覆盖锚定补偿。 */
     private int flingLastY;
+    /** 上一帧已消费的 scroller X（横向甩动用）。 */
+    private int flingLastX;
     private VelocityTracker velocityTracker;
     /** fling 速度缩放：0.25 让一次快滑能走完大半屏历史，又不至于冲到顶（同 Termux）。 */
     private static final float FLING_SCALE = 0.25f;
@@ -382,6 +424,12 @@ public class TerminalView extends View {
     public void setSession(TermSession value) {
         this.session = value;
         this.scrollOffset = 0;
+        // 新会话从最左侧开始看；已下发的网格也失效，需要按当前配置重新同步一次
+        this.xOffset = 0;
+        this.followLastCol = -1;
+        this.appliedRows = -1;
+        this.appliedContent = -1;
+        this.appliedPty = -1;
         // 换会话后总行数没有可比性，下一帧重新起算锚点
         this.lastTotalLines = -1;
         // 无障碍节点按行号生成，换会话后旧焦点失效
@@ -395,6 +443,8 @@ public class TerminalView extends View {
         clearSelection();
         if (value != null) {
             pushTextMetrics(value);
+            // 会话是用「内容列宽」建的，PTY 宽度可能不同（不折行模式），这里补一次同步
+            applyGridNow();
             invalidate();
         }
     }
@@ -987,7 +1037,9 @@ public class TerminalView extends View {
         int abs = e.getScrollbackCount() - scrollOffset + row;
         int total = e.getEvictedRows() + e.getTotalLineCount();
         int global = Math.max(e.getEvictedRows(), Math.min(total - 1, e.getEvictedRows() + abs));
-        int col = Math.max(0, Math.min(gridCols - 1, (int) ((x - padX) / cellWidth)));
+        // 触点 → 内容列：加上横向偏移，选到的是屏幕外右侧的内容也照样能选
+        int col = Math.max(0, Math.min(contentCols - 1,
+                (int) ((x - padX) / cellWidth) + xOffset));
         return new int[]{global, col};
     }
 
@@ -1165,9 +1217,11 @@ public class TerminalView extends View {
         int startRow = Math.max(0, Math.min(gridRows - 1, selStartRow - viewportTopGlobal));
         int endRow = Math.max(0, Math.min(gridRows - 1, selEndRow - viewportTopGlobal));
         float maxY = getHeight() - r - dp(2);
-        startHandleX = padX + selStartCol * cellWidth + dp(1);
+        // 手柄按实际列坐标画，要叠上横向平移量才能落在屏幕上的正确位置
+        float shift = -xOffset * cellWidth;
+        startHandleX = padX + selStartCol * cellWidth + dp(1) + shift;
         startHandleY = Math.min(maxY, padY + (startRow + 1) * cellHeight + stem + r);
-        endHandleX = padX + (selEndCol + 1) * cellWidth;
+        endHandleX = padX + (selEndCol + 1) * cellWidth + shift;
         endHandleY = Math.min(maxY, padY + (endRow + 1) * cellHeight + stem + r);
     }
 
@@ -1567,15 +1621,159 @@ public class TerminalView extends View {
         int newCols = Math.max(10, (int) (usableW / cellWidth));
         int newRows = Math.max(3, (int) (usableH / cellHeight));
 
-        if (newCols != gridCols || newRows != gridRows) {
-            gridCols = newCols;
-            gridRows = newRows;
-            if (gridListener != null) {
-                gridListener.onGridChanged(gridRows, gridCols);
-            }
+        boolean changed = newCols != gridCols || newRows != gridRows;
+        gridCols = newCols;
+        gridRows = newRows;
+        int newContent = resolveContentCols(newCols);
+        if (newContent != contentCols) {
+            contentCols = newContent;
+            changed = true;
+        }
+        clampXOffset();
+        if (changed) {
+            // 尺寸或行宽变了，强制下一帧重新跟随光标：否则 followLastCol 还停在旧列，
+            // 切宽后光标跑到屏幕外也不会把视口带过去
+            followLastCol = -1;
+            postGridApply();
         }
         // 字号/视口变了，单元格像素尺寸跟着变，及时同步（XTWINOPS 应答依赖）
         pushTextMetrics(session);
+    }
+
+    /**
+     * 内容列宽 = 配置行宽，且不小于可视列数。
+     *
+     * <p>「跟随屏幕」直接等于可视列数（旧行为）；固定行宽和「不折行」都取
+     * {@code max(可视, 配置)}——屏幕比配置还宽时没必要留空，直接铺满。
+     */
+    private int resolveContentCols(int viewCols) {
+        if (wrapColsPref == WRAP_NO_WRAP) {
+            return Math.max(viewCols, NO_WRAP_COLS);
+        }
+        if (wrapColsPref > 0) {
+            return Math.max(viewCols, wrapColsPref);
+        }
+        return viewCols;
+    }
+
+    /**
+     * 报给子进程的列数 = 内容列宽。
+     *
+     * <p>必须与存储宽度一致：实测让 PTY 报屏幕宽（42）、存储宽 1024 时，shell 的
+     * readline 认为自己在 42 列处该换行，会发 CR 回到行首重绘，而屏幕模型不会在
+     * 42 列折行——长命令于是原地互相覆盖。代价是程序按行宽排版：`ls` 输出、
+     * vim 的全屏布局都按 1024 列算，需要横向拖动看；要传统排版就用「跟随屏幕」。
+     */
+    private int resolvePtyCols() {
+        return contentCols;
+    }
+
+    /**
+     * 当前可见内容的最右列 + 1。
+     *
+     * <p>横向偏移的上限不能按 contentCols 算：「不折行」按 1024 列存储，实际内容
+     * 只有几十列时，按存储宽算能一路拖进纯空白区，用户看到一片黑会以为内容丢了。
+     * 每帧统计（反向找最后一个非空白格），内容变窄时把视口拉回。
+     */
+    private int visibleContentRight;
+
+    /** 横向偏移上限：内容右缘减去一屏；没有横向溢出时是 0。 */
+    private int maxXOffset() {
+        int right = Math.max(visibleContentRight, gridCols);
+        return Math.max(0, right - gridCols);
+    }
+
+    private void clampXOffset() {
+        int max = maxXOffset();
+        if (xOffset > max) {
+            xOffset = max;
+        }
+        if (xOffset < 0) {
+            xOffset = 0;
+        }
+    }
+
+    /** 已下发给会话的网格：同一尺寸不重复 resize（去抖后还要防重复）。 */
+    private int appliedRows = -1;
+    private int appliedContent = -1;
+    private int appliedPty = -1;
+
+    private final Runnable gridApply = new Runnable() {
+        @Override
+        public void run() {
+            if (gridListener == null) {
+                return;
+            }
+            int pty = resolvePtyCols();
+            if (gridRows == appliedRows && contentCols == appliedContent && pty == appliedPty) {
+                return;
+            }
+            appliedRows = gridRows;
+            appliedContent = contentCols;
+            appliedPty = pty;
+            gridListener.onGridChanged(gridRows, contentCols, pty);
+            // 去抖把 resize 推到了尺寸稳定之后，那时已经不会再触发 onSizeChanged 的重绘，
+            // 必须自己补一帧——否则变矮时画面停在旧内容上（行数少了，看到的还是原来那几行）
+            invalidate();
+        }
+    };
+
+    /**
+     * 尺寸变化去抖。
+     *
+     * <p>软键盘的起落、分屏拖动都是逐帧改变窗口高度，每帧都会触发 onSizeChanged。
+     * 立刻 resize 的话，键盘动画那两三百毫秒里会话要被重排几十次：每帧都把行推进/
+     * 拉出 scrollback、内容整体上下跳一次，观感就是「屏幕被从上到下重新刷了一遍」，
+     * 同时白白烧 CPU。这里合并到尺寸稳定后再下发一次。
+     */
+    private void postGridApply() {
+        removeCallbacks(gridApply);
+        postDelayed(gridApply, GRID_DEBOUNCE_MS);
+    }
+
+    /** 立即应用当前网格（配置变更等需要马上生效的场合）。 */
+    private void applyGridNow() {
+        removeCallbacks(gridApply);
+        gridApply.run();
+    }
+
+    /**
+     * 设置行宽配置并立即生效。
+     *
+     * @param pref 0 = 跟随屏幕；{@link #WRAP_NO_WRAP} = 不折行；其它正数 = 固定列宽
+     */
+    public void setWrapColumns(int pref) {
+        if (pref == wrapColsPref) {
+            return;
+        }
+        wrapColsPref = pref;
+        followLastCol = -1;
+        int newContent = resolveContentCols(gridCols);
+        if (newContent != contentCols) {
+            contentCols = newContent;
+            clampXOffset();
+        }
+        applyGridNow();
+        invalidate();
+    }
+
+    public int getWrapColumns() {
+        return wrapColsPref;
+    }
+
+    /** 内容列宽（可能大于可视列数）。 */
+    public int getContentCols() {
+        return contentCols;
+    }
+
+    /** 当前应报给子进程的列数（≠ contentCols 的场合见 {@link #resolvePtyCols()}）。 */
+    public int getPtyCols() {
+        return resolvePtyCols();
+    }
+
+    /** 水平视口偏移（列）。 */
+    public int getXOffset() {
+        return xOffset;
     }
 
     /* -------------------- 绘制 -------------------- */
@@ -1657,10 +1855,21 @@ public class TerminalView extends View {
         // 注意 getLine/getScrollbackLine 是 synchronized 方法，监视器可重入，无死锁面。
         int a11yTotal;
         int contentHash = 0;
+        int contentRight = 0;
         synchronized (emulator) {
             int evicted = emulator.getEvictedRows();
             int scrollbackCount = emulator.getScrollbackCount();
             anchorToContent(evicted, scrollbackCount);
+            followCursorX(emulator);
+            // 横向平移一次覆盖整块内容（行、背景、选区、光标）：clip 到可视区，
+            // translate 到 xOffset 对应的列。逐处加偏移容易漏，且宽字符/run 拆分的
+            // 坐标都在 drawLine 内部算。
+            canvas.save();
+            canvas.clipRect(padX, padY,
+                    padX + gridCols * cellWidth, padY + gridRows * cellHeight);
+            if (xOffset != 0) {
+                canvas.translate(-xOffset * cellWidth, 0f);
+            }
             for (int row = 0; row < gridRows; row++) {
                 int virtualRow = row - scrollOffset;
                 TerminalEmulator.Line line;
@@ -1671,6 +1880,14 @@ public class TerminalView extends View {
                     line = index >= 0 ? emulator.getScrollbackLine(index) : null;
                 }
                 if (line != null) {
+                    // 反向找最后一个非空白格：横向偏移的上限按真实内容算，不按存储宽
+                    int end = line.text.length;
+                    while (end > 0 && (line.text[end - 1] == 0 || line.text[end - 1] == ' ')) {
+                        end--;
+                    }
+                    if (end > contentRight) {
+                        contentRight = end;
+                    }
                     drawLine(canvas, line, row);
                     // 内容指纹：只取每格码点，与绘制同一遍循环、同锁，不额外遍历。
                     // 进度条原地刷新时行数与滚动都不变，靠它让读屏感知到文本变化。
@@ -1684,9 +1901,9 @@ public class TerminalView extends View {
                     int global = evicted + scrollbackCount - scrollOffset + row;
                     if (global >= selStartRow && global <= selEndRow) {
                         int from = global == selStartRow ? selStartCol : 0;
-                        int to = global == selEndRow ? selEndCol : gridCols - 1;
+                        int to = global == selEndRow ? selEndCol : contentCols - 1;
                         from = Math.max(0, from);
-                        to = Math.min(gridCols - 1, to);
+                        to = Math.min(contentCols - 1, to);
                         if (from <= to) {
                             fillPaint.setColor(0x597CE38B);
                             rect.set(padX + from * cellWidth, padY + row * cellHeight,
@@ -1701,6 +1918,15 @@ public class TerminalView extends View {
             a11yTotal = evicted + scrollbackCount;
             if (scrollOffset == 0 && emulator.isCursorVisible()) {
                 drawCursor(canvas, emulator);
+            }
+            canvas.restore();
+            // 内容变窄（清屏、切回窄行宽）后把视口拉回，别停在空白区。
+            // 本帧已经按旧偏移画完，夹紧后要补一帧，否则状态与画面不一致
+            visibleContentRight = contentRight;
+            int xBeforeClamp = xOffset;
+            clampXOffset();
+            if (xOffset != xBeforeClamp) {
+                postInvalidateOnAnimation();
             }
         }
         // 通知放在锁外：sendAccessibilityEvent 是跨进程调用，不占着仿真器的锁
@@ -1726,6 +1952,50 @@ public class TerminalView extends View {
         if (scrollPillVisible) {
             drawScrollPill(canvas);
         }
+    }
+
+    /**
+     * 光标横向跟随。
+     *
+     * <p>只在「看最新输出（scrollOffset == 0）+ 光标位置变了」时调整横向偏移：
+     * 用户手动拖到左边看开头时，光标没动，就不该把他拽回去；下一次输入/换行
+     * 光标一移动，再跟随到可见位置（长行输入时不然就是盲打）。
+     *
+     * <p>调用点在 onDraw 的仿真器锁内（要读 cursorCol，同一把锁拿一致视图）。
+     */
+    private void followCursorX(TerminalEmulator emulator) {
+        if (dragging || isFlinging() || scrollOffset != 0 || !emulator.isCursorVisible()) {
+            followLastCol = -1;
+            return;
+        }
+        int col = emulator.getCursorCol();
+        if (col == followLastCol) {
+            return;
+        }
+        followLastCol = col;
+        if (col < xOffset) {
+            xOffset = col;
+        } else if (col >= xOffset + gridCols) {
+            xOffset = col - gridCols + 1;
+        }
+        clampXOffset();
+    }
+
+    /** 惯性滑动进行中：此时视口由 Scroller 驱动，跟随逻辑必须让位。 */
+    private boolean isFlinging() {
+        return scroller != null && !scroller.isFinished();
+    }
+
+    /**
+     * 手势（拖动或惯性）刚结束：把跟随基准同步成当前光标列。
+     *
+     * <p>不直接把 followLastCol 置 -1：那会让下一帧立刻把视口拽回光标，用户
+     * 刚拖到的位置白拖。同步基准后，「光标没动」就不动视口，「光标一动」
+     * （打字、换行、程序重绘提示符）才跟回来——正是长行输入要的行为。
+     */
+    private void syncFollowBaseline() {
+        TermSession s = session;
+        followLastCol = s == null ? -1 : s.getEmulator().getCursorCol();
     }
 
     /**
@@ -1763,7 +2033,8 @@ public class TerminalView extends View {
         if (top < dp(4)) {
             top = Math.min(getHeight() - h - dp(4), selBottom + handleSpace);
         }
-        float centerX = padX + ((selStartCol + selEndCol + 1) / 2f) * cellWidth;
+        float centerX = padX + ((selStartCol + selEndCol + 1) / 2f) * cellWidth
+                - xOffset * cellWidth;
         float left = Math.max(dp(6), Math.min(getWidth() - w - dp(6), centerX - w / 2f));
         selBarRect.set(left, top, left + w, top + h);
 
@@ -1844,7 +2115,9 @@ public class TerminalView extends View {
     private void drawLine(Canvas canvas, TerminalEmulator.Line line, int row) {
         float top = padY + row * cellHeight;
         float baseline = top - ascent;
-        int cells = Math.min(gridCols, line.text.length);
+        // 行宽可能大于可视列数（固定行宽 / 不折行）；超出可视区的部分由 onDraw
+        // 的 clipRect 裁掉，这里按内容宽度画，横向平移时才不会缺右侧
+        int cells = Math.min(contentCols, line.text.length);
         int col = 0;
 
         while (col < cells) {
@@ -1924,7 +2197,7 @@ public class TerminalView extends View {
     private void drawCursor(Canvas canvas, TerminalEmulator emulator) {
         int row = emulator.getCursorRow();
         int col = emulator.getCursorCol();
-        if (row < 0 || row >= gridRows || col < 0 || col >= gridCols) {
+        if (row < 0 || row >= gridRows || col < 0 || col >= contentCols) {
             return;
         }
         float top = padY + row * cellHeight;
@@ -2046,6 +2319,8 @@ public class TerminalView extends View {
             case MotionEvent.ACTION_DOWN:
                 downY = event.getY();
                 lastY = downY;
+                downX = event.getX();
+                lastX = downX;
                 dragging = false;
                 longPressFired = false;
                 selTouchX = event.getX();
@@ -2078,16 +2353,35 @@ public class TerminalView extends View {
                     return true;
                 }
                 float dy = event.getY() - lastY;
-                if (!dragging && Math.abs(event.getY() - downY) > cellHeight) {
+                float dx = event.getX() - lastX;
+                // 行宽大于屏幕时，横向拖动同样是「平移视口」——二维线性拖动的两个分量，
+                // 谁先超过一个格子的阈值谁就把手势认成拖动
+                if (!dragging && (Math.abs(event.getY() - downY) > cellHeight
+                        || Math.abs(event.getX() - downX) > cellWidth * 1.5f)) {
                     dragging = true;
                     removeCallbacks(longPressRunnable);
                 }
                 if (dragging) {
+                    boolean moved = false;
                     int lines = (int) (dy / cellHeight);
                     if (lines != 0) {
                         int max = session != null ? session.getEmulator().getScrollbackCount() : 0;
                         scrollOffset = Math.max(0, Math.min(max, scrollOffset + lines));
                         lastY = event.getY();
+                        moved = true;
+                    }
+                    // 手指右移 = 看左侧 = 偏移减小；只有内容确实比屏幕宽时才响应，
+                    // 否则轻微斜划也会让正常滚动抖一下
+                    if (maxXOffset() > 0 && Math.abs(event.getX() - downX) > cellWidth) {
+                        int colsMoved = (int) (dx / cellWidth);
+                        if (colsMoved != 0) {
+                            xOffset -= colsMoved;
+                            clampXOffset();
+                            lastX = event.getX();
+                            moved = true;
+                        }
+                    }
+                    if (moved) {
                         invalidate();
                     }
                 }
@@ -2111,7 +2405,14 @@ public class TerminalView extends View {
                 }
                 if (dragging) {
                     // 拖动结束 → 按手势速度惯性滑一段；点按（未拖动）仍走原来的点击路径
-                    startFling();
+                    dragging = false;
+                    if (!startFling()) {
+                        // 没滑起来：手势到此为止，立刻把横向跟基准对齐光标。
+                        // 不这么做的话「拖到行尾看一眼再打字」会盲打——光标列变了
+                        // 但跟随逻辑还当自己在拖动（真机实测：不折行模式下输入
+                        // 的字符全在屏幕外，直到下一次触摸才跳回来）。
+                        syncFollowBaseline();
+                    }
                     return true;
                 }
                 recycleVelocityTracker();
@@ -2137,6 +2438,10 @@ public class TerminalView extends View {
                 recycleVelocityTracker();
                 selecting = false;
                 handleDrag = 0;
+                if (dragging) {
+                    dragging = false;
+                    syncFollowBaseline();
+                }
                 return true;
             default:
                 return super.onTouchEvent(event);
@@ -2165,27 +2470,36 @@ public class TerminalView extends View {
     }
 
     /**
-     * 抬手：按手势速度启动惯性滑动，上限是当前 scrollback 行数。
-     * 手指下滑（dy &gt; 0）= offset 增大 = 看更早的内容，与 Scroller 的 y 增长同向。
+     * 抬手：按手势速度启动惯性滑动。垂直上限是 scrollback 行数，水平上限是
+     * 内容宽度减屏幕宽度（行宽大于屏幕时才有）。手指下滑 = offset 增大 = 看更早
+     * 的内容，与 Scroller 的 y 增长同向；手指左滑 = 看右侧 = xOffset 增大，
+     * 所以 x 速度取反。
+     *
+     * @return 是否真的滑起来了（速度不够就不滑，调用方要接着收拾手势状态）
      */
-    private void startFling() {
+    private boolean startFling() {
         if (velocityTracker == null || session == null) {
             recycleVelocityTracker();
-            return;
+            return false;
         }
         velocityTracker.computeCurrentVelocity(1000, MAX_FLING_VELOCITY);
         float vy = velocityTracker.getYVelocity();
+        float vx = velocityTracker.getXVelocity();
         recycleVelocityTracker();
-        if (Math.abs(vy) < FLING_MIN_VELOCITY) {
-            return;
+        boolean vok = Math.abs(vy) >= FLING_MIN_VELOCITY;
+        boolean hok = Math.abs(vx) >= FLING_MIN_VELOCITY && maxXOffset() > 0;
+        if (!vok && !hok) {
+            return false;
         }
-        int max = session.getEmulator().getScrollbackCount();
-        if (max <= 0) {
-            return;
-        }
-        scroller.fling(0, scrollOffset, 0, (int) (vy * FLING_SCALE), 0, 0, 0, max);
+        int maxY = session.getEmulator().getScrollbackCount();
+        int maxX = maxXOffset();
+        scroller.fling(xOffset, scrollOffset,
+                hok ? (int) (-vx * FLING_SCALE) : 0, vok ? (int) (vy * FLING_SCALE) : 0,
+                0, maxX, 0, Math.max(0, maxY));
+        flingLastX = xOffset;
         flingLastY = scrollOffset;
         post(flingRunnable);
+        return true;
     }
 
     private void abortFling() {
@@ -2203,6 +2517,7 @@ public class TerminalView extends View {
                 return;
             }
             if (!scroller.computeScrollOffset()) {
+                syncFollowBaseline();
                 return;
             }
             // 只取 scroller 的位移增量，叠加到 scrollOffset 上——onDraw 的
@@ -2212,15 +2527,34 @@ public class TerminalView extends View {
             int currY = scroller.getCurrY();
             int delta = currY - flingLastY;
             flingLastY = currY;
+            int currX = scroller.getCurrX();
+            int dx = currX - flingLastX;
+            flingLastX = currX;
+            boolean moved = false;
             if (delta != 0) {
                 int next = Math.max(0, Math.min(max, scrollOffset + delta));
                 if (next != scrollOffset) {
                     scrollOffset = next;
-                    invalidate();
+                    moved = true;
                 }
+            }
+            if (dx != 0) {
+                int nextX = xOffset + dx;
+                int maxX = maxXOffset();
+                nextX = Math.max(0, Math.min(maxX, nextX));
+                if (nextX != xOffset) {
+                    xOffset = nextX;
+                    moved = true;
+                }
+            }
+            if (moved) {
+                invalidate();
             }
             if (!scroller.isFinished()) {
                 post(this);
+            } else {
+                // 滑完了才恢复横向跟随（拖动期间由 Scroller 独占视口）
+                syncFollowBaseline();
             }
         }
     };
@@ -2244,7 +2578,7 @@ public class TerminalView extends View {
             int lines = Math.max(1, Math.round(Math.abs(v) * 3f));
             if (emulator.isMouseTracking()) {
                 int button = v > 0 ? 64 : 65;
-                int col = (int) ((event.getX() - padX) / cellWidth) + 1;
+                int col = (int) ((event.getX() - padX) / cellWidth) + xOffset + 1;
                 int row = (int) ((event.getY() - padY) / cellHeight) + 1;
                 for (int i = 0; i < lines; i++) {
                     send(emulator.mouseReport(button, col, row, false, false));
@@ -2261,7 +2595,7 @@ public class TerminalView extends View {
             return true;
         }
         if (event.getAction() == MotionEvent.ACTION_HOVER_MOVE && emulator.isMouseTracking()) {
-            int col = (int) ((event.getX() - padX) / cellWidth) + 1;
+            int col = (int) ((event.getX() - padX) / cellWidth) + xOffset + 1;
             int row = (int) ((event.getY() - padY) / cellHeight) + 1;
             send(emulator.mouseReport(0, col, row, false, true));
             return true;
@@ -2278,6 +2612,8 @@ public class TerminalView extends View {
             case MotionEvent.ACTION_DOWN:
                 downY = event.getY();
                 lastY = downY;
+                downX = event.getX();
+                lastX = downX;
                 dragging = false;
                 wheelMode = false;
                 longPressFired = false;
@@ -2334,6 +2670,7 @@ public class TerminalView extends View {
                     mouseDown = false;
                     send(emulator.mouseReport(0, col, row, true, false));
                 }
+                dragging = false;
                 wheelMode = false;
                 return true;
             case MotionEvent.ACTION_CANCEL:
@@ -2342,6 +2679,7 @@ public class TerminalView extends View {
                     mouseDown = false;
                     send(emulator.mouseReport(0, col, row, true, false));
                 }
+                dragging = false;
                 wheelMode = false;
                 return true;
             default:
