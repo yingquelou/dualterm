@@ -54,7 +54,14 @@ public final class Shells {
         env.add("LC_ALL=en_US.UTF-8");
         env.add("ANDROID_ROOT=/system");
         env.add("ANDROID_DATA=/data");
-        env.add("PS1=dualterm:\\w\\$ ");
+        // 挡住 /system/etc/mkshrc：它在启动时无条件重设 PS1（拼成
+        // `${|…}$HOSTNAME:${PWD:-?} $ `），把我们下面设的提示符覆盖掉。实测结果
+        // 是行首多出一个 `:`（HOSTNAME 为空），既难看又让人以为是渲染错位。
+        // ENV 指到 /dev/null 后 mksh 不再读 rc，PS1 按下面的值生效。
+        env.add("ENV=/dev/null");
+        // mksh 的 PS1 只认 `!` 与 `$` 两个特殊字符，`\w`/`\$` 会原样输出；
+        // 用参数展开拿当前目录才是 mksh 的写法（与 Android 自带 mkshrc 同源）。
+        env.add("PS1=${PWD:-?} $ ");
         return env.toArray(new String[0]);
     }
 
