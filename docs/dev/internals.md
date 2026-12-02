@@ -99,6 +99,30 @@ app/src/main/
   `FLING_SCALE = 0.25` 把像素速度换算成行速度；`ACTION_DOWN` 立即 `abortFling()`，
   每帧按当前 `scrollbackCount` 重新夹紧，避免 scrollback 裁剪后越界。会话重建
   （`setSession`）时 `scrollOffset = 0`、`lastTotalLines = -1`。
+- **横向视口**：`xOffset`（列）与 `scrollOffset` 并列。绘制时在 `onDraw` 里对内容区
+  做一次 `clipRect` + `translate(-xOffset*cellWidth)`，行、背景色块、选区、光标一起
+  平移——逐处加偏移会漏，宽字符与 run 拆分的坐标都在 `drawLine` 内部算。上限按
+  **当前屏幕里最宽的行**（`visibleContentRight`，每帧反向扫最后一个非空白格）而不是
+  存储宽：1024 列存储下，内容只有几十列时按存储宽算能一路拖进纯空白区，用户会以为
+  内容丢了。拖动与 fling 都是二维的（X/Y 同时推进），手指左滑 = 看右侧。
+- **光标横向跟随与手势让位**：`followCursorX` 只在「看最新输出（`scrollOffset == 0`）
+  + 光标列变了 + 不在拖动/惯性中」时改 `xOffset`，把光标拉回可视区；不然长行输入是盲打。
+  手势期间必须让位（拖动与 fling 都在写 `xOffset`，两边一起改会互相打架），所以拖动/惯性
+  **结束的那一刻**用 `syncFollowBaseline()` 把跟随基准同步成当前光标列：既不在用户刚拖完时
+  把视口拽回去，又保证下一次按键（列变了）立刻跟回来。`dragging` 必须在 `ACTION_UP` /
+  `ACTION_CANCEL` 清掉——漏清会让跟随逻辑一直以为还在拖动，实测表现是「拖到行尾看一眼，
+  接着打字，字符全落在屏幕外，直到再点一下屏幕才跳回来」。
+- **行宽（内容列宽）**：`contentCols` 是 emulator 的 `cols`，可以大于可视列数 `gridCols`。PTY 报的宽度也是 `contentCols`——实测让 PTY 报屏幕宽而模型按 1024 存，
+  shell 的 readline 会按屏幕宽换行重绘（CR 回行首），而模型不在那里折行，长命令就
+  在同一行内互相覆盖。代价是全屏程序（vim）也按行宽排版，所以「跟随屏幕」仍是默认。
+- **短行与内存**：宽存储下 scrollback 每行固定 1024 列就是 16KB（3000 行 48MB）。
+  列宽超过 256 时，行进 scrollback 前裁成「到最后一个可见格」的短行（`Line.text.length`
+  可以小于 `cols`），行池上限也从 `maxScrollback` 收到 `rows*4`；行被拉回屏幕
+  （`resizeHeight` 的 pull、reflow 上屏）时用 `widen()` 补满宽，因为屏幕行是写入目标。
+- **resize 去抖**：`onSizeChanged` 只更新可视网格，`postDelayed(80ms)` 后再下发一次
+  `session.resize`，键盘/分屏的连续尺寸变化被合并。下发之后必须自己 `invalidate()`：
+  那时视图尺寸已经稳定，不会再由布局触发重绘，否则变矮时画面停在旧行上（行数少了，
+  看到的还是原来那几行，实测就是这么暴露的）。
 
 ## 文本选区
 
