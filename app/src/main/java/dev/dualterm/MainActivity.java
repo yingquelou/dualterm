@@ -20,6 +20,8 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
@@ -1517,36 +1519,189 @@ public class MainActivity extends Activity
      *       日志、JSON），所以 vim 之类全屏应用不会被拉成 1024 列。</li>
      * </ul>
      */
+    /**
+     * 行宽。两段式：先选模式，固定列宽时才给具体列数。
+     *
+     * <p>早前是 {@code setSingleChoiceItems} 的 7 项平铺列表（跟随屏幕 / 80–200 /
+     * 不折行），把「模式」和「参数」混成一串对等选项：看不出一档相对自己屏幕是宽
+     * 还是窄（缺屏幕列数这个锚点），也只能选到拍出来的五档。现在拆开——模式三选一，
+     * 「固定列宽」下面单独给列数（步进 10、可直接输入，下限取屏幕列数），
+     * 一次确定后统一生效。
+     */
     private void showWrapColsDialog() {
-        final String[] labels = new String[]{
-                "跟随屏幕（默认）",
-                "80 列", "100 列", "120 列", "160 列", "200 列",
-                "不折行（横向拖动查看）",
-        };
-        final int[] values = new int[]{
-                0, 80, 100, 120, 160, 200, TerminalView.WRAP_NO_WRAP,
-        };
-        int cur = prefs.getInt("wrap_cols", 0);
-        int idx = 0;
-        for (int i = 0; i < values.length; i++) {
-            if (values[i] == cur) {
-                idx = i;
-                break;
+        final int screenCols = terminal.getGridCols();
+        final int sp = Math.round(terminal.getTextSizeSp());
+        final int minCols = Math.max(20, screenCols);
+        final int stored = prefs.getInt("wrap_cols", 0);
+        // 上次用过的固定列宽：切走再切回来不用重新调
+        final int lastFixed = clampCols(prefs.getInt("wrap_cols_fixed", 120), minCols);
+
+        final int MODE_SCREEN = 0;
+        final int MODE_FIXED = 1;
+        final int MODE_NO_WRAP = 2;
+        int curMode = stored == TerminalView.WRAP_NO_WRAP ? MODE_NO_WRAP
+                : (stored > 0 ? MODE_FIXED : MODE_SCREEN);
+
+        int pad = dp(20);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, dp(12), pad, 0);
+
+        // 锚点：不写这一行，用户没法判断「80 列」相对自己屏幕是宽还是窄
+        TextView anchor = new TextView(this);
+        anchor.setText("当前屏幕 " + screenCols + " 列 · " + sp + "sp");
+        anchor.setTextSize(12);
+        anchor.setTextColor(0xFF9AA0AC);
+        box.addView(anchor);
+
+        final RadioGroup group = new RadioGroup(this);
+        group.setOrientation(RadioGroup.VERTICAL);
+        final RadioButton rbScreen = new RadioButton(this);
+        rbScreen.setText("跟随屏幕");
+        rbScreen.setId(View.generateViewId());
+        final RadioButton rbFixed = new RadioButton(this);
+        rbFixed.setText("固定列宽");
+        rbFixed.setId(View.generateViewId());
+        final RadioButton rbNoWrap = new RadioButton(this);
+        rbNoWrap.setText("不折行");
+        rbNoWrap.setId(View.generateViewId());
+        group.addView(rbScreen);
+        group.addView(rbFixed);
+        group.addView(rbNoWrap);
+        box.addView(group);
+
+        // 列数行：缩进到单选文字下方，只在「固定列宽」时可用
+        final LinearLayout colsRow = new LinearLayout(this);
+        colsRow.setOrientation(LinearLayout.HORIZONTAL);
+        colsRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        colsRow.setPadding(dp(36), 0, 0, dp(4));
+
+        final TextView minus = stepButton("−");
+        final EditText colsInput = new EditText(this);
+        colsInput.setSingleLine(true);
+        colsInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        colsInput.setGravity(android.view.Gravity.CENTER);
+        colsInput.setText(String.valueOf(lastFixed));
+        colsInput.setSelectAllOnFocus(true);
+        final TextView plus = stepButton("+");
+        TextView unit = new TextView(this);
+        unit.setText("列");
+        unit.setTextSize(13);
+        unit.setPadding(dp(6), 0, 0, 0);
+
+        LinearLayout.LayoutParams stepLp =
+                new LinearLayout.LayoutParams(dp(44), dp(40));
+        colsRow.addView(minus, stepLp);
+        LinearLayout.LayoutParams inputLp =
+                new LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.WRAP_CONTENT);
+        colsRow.addView(colsInput, inputLp);
+        colsRow.addView(plus, new LinearLayout.LayoutParams(dp(44), dp(40)));
+        colsRow.addView(unit);
+        box.addView(colsRow);
+
+        minus.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                colsInput.setText(String.valueOf(
+                        clampCols(readCols(colsInput, minCols) - 10, minCols)));
             }
+        });
+        plus.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                colsInput.setText(String.valueOf(
+                        clampCols(readCols(colsInput, minCols) + 10, minCols)));
+            }
+        });
+
+        final TextView hint = new TextView(this);
+        hint.setTextSize(12);
+        hint.setTextColor(0xFF9AA0AC);
+        hint.setPadding(0, dp(10), 0, 0);
+        box.addView(hint);
+
+        group.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(RadioGroup g, int checkedId) {
+                boolean fixed = checkedId == rbFixed.getId();
+                colsRow.setAlpha(fixed ? 1f : 0.4f);
+                colsInput.setEnabled(fixed);
+                minus.setEnabled(fixed);
+                plus.setEnabled(fixed);
+                if (checkedId == rbScreen.getId()) {
+                    hint.setText("折行宽度 = 屏幕列数（当前 " + screenCols
+                            + " 列）；转屏或改字号后自动跟着变，与旧行为一致。");
+                } else if (checkedId == rbNoWrap.getId()) {
+                    hint.setText("一行有多少内容都不折，按 1024 列存；程序仍按屏幕宽排版，"
+                            + "超宽只来自程序自己不知道宽度的输出（cat 长行、日志、JSON）。");
+                } else {
+                    hint.setText("逻辑行超过设定列数才折行，程序也按该宽度排版；屏幕比它窄时"
+                            + "左右拖动看右侧。不小于屏幕列数（" + screenCols + "）。");
+                }
+            }
+        });
+        group.check(curMode == MODE_NO_WRAP ? rbNoWrap.getId()
+                : (curMode == MODE_FIXED ? rbFixed.getId() : rbScreen.getId()));
+        if (curMode != MODE_FIXED) {
+            // check() 在 listener 之后可能不再回调，这里补一次初始态
+            colsRow.setAlpha(0.4f);
+            colsInput.setEnabled(false);
+            minus.setEnabled(false);
+            plus.setEnabled(false);
         }
-        new AlertDialog.Builder(this)
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("终端行宽")
-                .setSingleChoiceItems(labels, idx, new android.content.DialogInterface.OnClickListener() {
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确定", new android.content.DialogInterface.OnClickListener() {
                     @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                        prefs.edit().putInt("wrap_cols", values[which]).apply();
-                        terminal.setWrapColumns(values[which]);
-                        dialog.dismiss();
-                        toast("终端行宽：" + labels[which]);
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        int value;
+                        if (group.getCheckedRadioButtonId() == rbNoWrap.getId()) {
+                            value = TerminalView.WRAP_NO_WRAP;
+                        } else if (group.getCheckedRadioButtonId() == rbFixed.getId()) {
+                            value = clampCols(readCols(colsInput, minCols), minCols);
+                            prefs.edit().putInt("wrap_cols_fixed", value).apply();
+                        } else {
+                            value = 0;
+                        }
+                        prefs.edit().putInt("wrap_cols", value).apply();
+                        terminal.setWrapColumns(value);
+                        toast("终端行宽：" + wrapColsLabel());
                     }
                 })
-                .setNegativeButton("取消", null)
                 .show();
+        // 别一开窗就弹数字键盘：只在用户点输入框时才弹
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+        }
+    }
+
+    /** 步进按钮：文字要大、可点区域按 44dp 给。 */
+    private TextView stepButton(String label) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextSize(20);
+        tv.setGravity(android.view.Gravity.CENTER);
+        tv.setClickable(true);
+        tv.setFocusable(true);
+        tv.setContentDescription(label.equals("+") ? "加十列" : "减十列");
+        return tv;
+    }
+
+    private static int readCols(EditText input, int fallback) {
+        try {
+            return Integer.parseInt(input.getText().toString().trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    /** 行宽下限是屏幕列数：再窄的值会被 resolveContentCols 顶回屏幕宽，等于没设。 */
+    private static int clampCols(int cols, int min) {
+        return Math.max(min, Math.min(TerminalView.NO_WRAP_COLS, cols));
     }
 
     private void showImeTakeoverDialog() {

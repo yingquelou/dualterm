@@ -173,7 +173,7 @@ public class TerminalView extends View {
      * 屏幕行有几十条就是几百 KB；再往上翻倍收益很小（真实日志行极少超过这个宽度）。
      * 超过上限的极长行仍会折行。
      */
-    static final int NO_WRAP_COLS = 1024;
+    public static final int NO_WRAP_COLS = 1024;
 
     /** 尺寸变化去抖：键盘起落是逐帧改变高度的动画，每帧都 reflow 会反复重排内容。 */
     private static final long GRID_DEBOUNCE_MS = 80;
