@@ -3,7 +3,12 @@
     <string name="app_name">双态终端</string>
     <string name="mode_local">本地</string>
     <string name="mode_container">容器</string>
-    <string name="menu">⋮</string>
+    <!--
+      菜单按钮的朗读文字。这里曾经是字符 "⋮"（当时它同时是按钮的 text）：
+      读屏会把 U+22EE 念成「垂直省略号」而不是「菜单」，而图标现在改成了矢量，
+      文字与图标的对应关系没了，索性把这个键直接改成动作名。
+    -->
+    <string name="menu">应用菜单</string>
     <string name="keyboard">⌨</string>
     <string name="copy_output">复制输出</string>
     <string name="restart">重启</string>

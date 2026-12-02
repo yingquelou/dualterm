@@ -2240,8 +2240,8 @@ public class TerminalView extends View {
         textPaint.setUnderlineText(false);
         textPaint.setStrikeThruText(false);
         // 长按不再绑菜单（长按留给将来的选区），所以这里只教「怎么起会话」，
-        // 菜单入口在可见控件上：顶栏 ⋮ / 长按键行的 ⋯
-        String hint = "点左上角「本地 / 容器」开始 · 菜单在顶栏 ⋮";
+        // 菜单入口在可见控件上：顶栏右上角的三点 / 长按键行的 ⌨
+        String hint = "点左上角「本地 / 容器」开始 · 菜单在顶栏右上角";
         float w = textPaint.measureText(hint);
         canvas.drawText(hint, Math.max(padX, (getWidth() - w) / 2f),
                 getHeight() / 2f, textPaint);

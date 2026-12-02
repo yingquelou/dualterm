@@ -18,8 +18,11 @@ import android.widget.TextView;
  *       常规 {@code text_primary}、强调 {@code accent}）；</li>
  *   <li>同一语义全应用只用一个图标，语义清单见
  *       {@code docs/dev/internals.md} 的「图标方案」一节；</li>
- *   <li>字形符号（{@code ⋮ ▶ ▼ ★ ← ⌨ ⛶}）继续用字符：它们是排版记号，
- *       跟着字体走，不需要也不应该被矢量化。</li>
+ *   <li>字形符号（{@code ▶ ▼ ★ ← ↑ ↓ → ⌨ ⛶ ‹}）继续用字符：它们是排版记号，
+ *       跟着字体走，旁边通常还有文字兜底，不需要也不应该被矢量化。</li>
+ *   <li><b>例外</b>：独占一个点击位、字形缺一块就认不出的记号要矢量化——顶栏的
+ *       三点菜单就是（字符 {@code ⋮} 在部分机型上被行高裁掉最下面那颗点），
+ *       见 {@code ic_more_vert.xml}。</li>
  * </ul>
  */
 public final class Icons {

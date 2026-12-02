@@ -17,7 +17,6 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -107,7 +106,8 @@ public class MainActivity extends Activity
     private TerminalView terminal;
     private TextView status;
     private TextView btnMode;
-    private Button btnMenu;
+    /** 菜单入口。占位只用到点击/尺寸，具体是 ImageButton（自绘三点）还是别的无所谓。 */
+    private View btnMenu;
     private View keyBar;
     private LinearLayout keyRow;
     private View overlay;
@@ -1636,7 +1636,8 @@ public class MainActivity extends Activity
                             + "超宽只来自程序自己不知道宽度的输出（cat 长行、日志、JSON）。");
                 } else {
                     hint.setText("逻辑行超过设定列数才折行，程序也按该宽度排版；屏幕比它窄时"
-                            + "左右拖动看右侧。不小于屏幕列数（" + screenCols + "）。");
+                            + "左右拖动看右侧。不小于屏幕列数（" + screenCols + "）；"
+                            + "正好等于 " + screenCols + " 列时按「跟随屏幕」存。");
                 }
             }
         });
@@ -1663,6 +1664,12 @@ public class MainActivity extends Activity
                         } else if (group.getCheckedRadioButtonId() == rbFixed.getId()) {
                             value = clampCols(readCols(colsInput, minCols), minCols);
                             prefs.edit().putInt("wrap_cols_fixed", value).apply();
+                            // 等于屏幕列数与「跟随屏幕」行为等价，但转屏/改字号时两者
+                            // 会分家（固定值不动，屏幕列数变了 → 突然能横拖）。存成 0
+                            // 让菜单只显示一个真值，也避免留下「42 列」这种假固定档。
+                            if (value <= screenCols) {
+                                value = 0;
+                            }
                         } else {
                             value = 0;
                         }
@@ -1815,12 +1822,14 @@ public class MainActivity extends Activity
                         "运行时：" + runtimeLabel(),
                 },
                 new int[]{14, 16, 15, 9, 12, 8}));
+        // 字号：原来是「字号 +」「字号 -」两项，现在并成外观组里的一行步进
+        // （− / 字号 13sp / ＋，点 ± 原地生效、菜单不收起），见 fontStepRow()。
         groups.add(new MenuSheet.Group("外观",
-                new String[]{fullscreen ? "退出全屏" : "全屏模式", "字号 +", "字号 -",
+                new String[]{fullscreen ? "退出全屏" : "全屏模式",
                         "终端字号范围：" + fontMinSp() + "–" + fontMaxSp() + "sp",
                         "终端行宽：" + wrapColsLabel(),
                         "选区手柄：" + handleMetricsLabel()},
-                new int[]{11, 5, 6, 22, 30, 27}));
+                new int[]{11, 22, 30, 27}).withExtra(fontStepRow(), 0));
         groups.add(new MenuSheet.Group("设置",
                 new String[]{
                         prefs.getBoolean("root", false) ? "Root Shell：开" : "Root Shell：关",
@@ -1845,6 +1854,81 @@ public class MainActivity extends Activity
      */
     private void showMenu(View anchor) {
         menuSheet.show(anchor, buildMenuGroups());
+    }
+
+    /**
+     * 字号步进行：一行三段（− / 当前字号 / ＋）。
+     *
+     * <p>为什么把「字号 +」「字号 -」两项并成一行：它们是同一个参数的两个方向，
+     * 分开列等于让用户先选方向再看结果；而且每点一次菜单就收起，调三号要
+     * 「⋮ → 外观 → 字号 +」走三遍。并成一行后点 ± 原地生效、菜单不收，中间的
+     * 数字直接报当前字号，调到位按返回或点空白收起即可。
+     *
+     * <p>± 用字符而不是矢量图标：它们是排版记号（U+2212 与 ASCII {@code +}），
+     * 跟着字体走、也不需要 24 网格里的描边对齐；在这里字符还有一个好处——与中间
+     * 的字号文字同一基线，看起来是一个控件，而不是两个按钮夹一段说明。
+     */
+    private View fontStepRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+
+        final TextView minus = stepZone("−");
+        minus.setContentDescription("减小字号");
+        final TextView value = new TextView(this);
+        value.setTextSize(13);
+        value.setGravity(android.view.Gravity.CENTER);
+        value.setTextColor(0xFF9AA0AC);
+        final TextView plus = stepZone("+");
+        plus.setContentDescription("增大字号");
+
+        row.addView(minus,
+                new LinearLayout.LayoutParams(dp(60), ViewGroup.LayoutParams.MATCH_PARENT));
+        row.addView(value,
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        row.addView(plus,
+                new LinearLayout.LayoutParams(dp(60), ViewGroup.LayoutParams.MATCH_PARENT));
+
+        minus.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                changeFontSize(-1);
+                syncFontStepRow(minus, value, plus);
+            }
+        });
+        plus.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                changeFontSize(1);
+                syncFontStepRow(minus, value, plus);
+            }
+        });
+        syncFontStepRow(minus, value, plus);
+        return row;
+    }
+
+    /** 步进行的 ± 点击区：字要大（15sp 的行里单独的记号容易点偏），带按下高亮。 */
+    private TextView stepZone(String label) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextSize(22);
+        tv.setGravity(android.view.Gravity.CENTER);
+        tv.setTextColor(0xFFE6E6E6);
+        tv.setBackgroundResource(R.drawable.menu_item_bg);
+        tv.setClickable(true);
+        tv.setFocusable(true);
+        return tv;
+    }
+
+    /** 步进行的显示：当前字号 + 到边界时把对应一侧变灰锁住（免得点了没反应像卡住）。 */
+    private void syncFontStepRow(TextView minus, TextView value, TextView plus) {
+        int sp = Math.round(terminal.getTextSizeSp());
+        value.setText("字号 " + sp + "sp");
+        boolean atMin = sp <= fontMinSp();
+        boolean atMax = sp >= fontMaxSp();
+        minus.setEnabled(!atMin);
+        minus.setAlpha(atMin ? 0.3f : 1f);
+        plus.setEnabled(!atMax);
+        plus.setAlpha(atMax ? 0.3f : 1f);
     }
 
     private String runtimeLabel() {
@@ -1882,12 +1966,6 @@ public class MainActivity extends Activity
                 // 跳系统「管理输入法」启用页——只有启用了 ≥2 个 IME，
                 // 选择器里才有东西可切。
                 startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
-                return true;
-            case 5:
-                changeFontSize(1);
-                return true;
-            case 6:
-                changeFontSize(-1);
                 return true;
             case 7:
                 toggleRoot();
@@ -2386,11 +2464,11 @@ public class MainActivity extends Activity
             findViewById(R.id.root).requestApplyInsets();
         }
         updateStatus(null);
-        // 全屏下顶栏（含 ⋮）收起，菜单只剩「长按 ⋯」。第一次进全屏提示一次，
+        // 全屏下顶栏（含右上角三点）收起，菜单只剩「长按 ⌨」。第一次进全屏提示一次，
         // 之后就别再打扰——全屏的意义就是没有 chrome。
         if (on && !prefs.getBoolean("menu_hint", false)) {
             prefs.edit().putBoolean("menu_hint", true).apply();
-            toast("全屏下菜单入口：长按键行的 ⋯");
+            toast("全屏下菜单入口：长按键行的 ⌨");
         }
     }
 

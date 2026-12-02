@@ -60,16 +60,22 @@
                 android:textColor="@color/text_dim"
                 android:textSize="11sp" />
 
-            <Button
+            <!--
+              菜单入口：三点是自绘矢量（ic_more_vert），不是字符 `⋮`。
+              字符版会在部分机型上被行高裁掉最下面那颗点，见 drawable 里的说明。
+              图标 24dp + 上下留白 = 40dp 触控区，与相邻 chip 的中线对齐。
+            -->
+            <ImageButton
                 android:id="@+id/btn_menu"
                 style="@style/BarButton"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/menu"
-                android:paddingLeft="0dp"
-                android:paddingRight="0dp"
-                android:text="@string/menu"
-                android:textSize="18sp" />
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_more_vert"
+                android:tint="@color/text_primary" />
         </LinearLayout>
 
         <!--

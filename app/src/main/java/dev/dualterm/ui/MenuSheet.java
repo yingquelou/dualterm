@@ -32,6 +32,13 @@ import dev.dualterm.R;
  * 再长的行在行内省略。宽度必须量出来交给面板，否则 ScrollView 会按 UNSPECIFIED
  * 重新把行撑回自然宽，省略就不生效。
  *
+ * <h2>自定义行</h2>
+ * 二级组可以挂一行「原地改值」的控件（{@link Group#withExtra}，目前只有外观组的
+ * 字号步进）。它不受 {@link Host} 的点按即收起约束：点击由控件自己处理，改完就地
+ * 刷新显示，面板不重建。装配上有个坑——ScrollView 量内容时给的是 UNSPECIFIED
+ * 宽度，行内带 weight 的子视图会被压成内容宽，所以自定义行**晚于面板宽**才挂上，
+ * 并用像素宽钉死；层级切换时还要先把它从旧面板摘下来，否则 addView 抛异常。
+ *
  * <h2>无障碍</h2>
  * 行是 TextView，读屏只会念文字、不说「按钮」。{@link A11y#asButton} 把节点
  * 角色改成 Button，返回行另给一条「返回上一级」的朗读文字（可见的 {@code ‹}
@@ -44,11 +51,29 @@ public final class MenuSheet {
         final String title;
         final String[] labels;
         final int[] ids;
+        /**
+         * 可选的自定义行：整行不是「点了就收起菜单」的动作，而是原地改值的控件
+         * （字号 −/＋ 步进）。这类控件要自己处理点击、自己刷新显示，面板不重建。
+         */
+        View extra;
+        /** 自定义行插在动作列表的第几项之前（0 = 紧跟「‹ 组名」返回行）。 */
+        int extraAt;
 
         public Group(String title, String[] labels, int[] ids) {
             this.title = title;
             this.labels = labels;
             this.ids = ids;
+        }
+
+        /**
+         * 挂一个原地改值的自定义行。
+         *
+         * @param at 插在动作列表的第几项之前（0-based）；越界按末尾处理
+         */
+        public Group withExtra(View row, int at) {
+            this.extra = row;
+            this.extraAt = at;
+            return this;
         }
     }
 
@@ -188,6 +213,24 @@ public final class MenuSheet {
         rowsBox.measure(View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.UNSPECIFIED);
         int panelW = Math.min(maxW, Math.max(dp(MIN_WIDTH), rowsBox.getMeasuredWidth()));
+
+        // 自定义行（如字号步进）必须拿到面板的确定宽度：ScrollView 量内容时用的是
+        // UNSPECIFIED 宽度，行内带 weight 的按钮会被压成内容宽，± 只占左边的窄条。
+        // 所以晚于面板宽才挂上去，并且用像素宽把行钉死，再重量一次拿到含它的高度。
+        if (groupIndex >= 0) {
+            Group g = groups.get(groupIndex);
+            if (g.extra != null) {
+                ViewGroup old = (ViewGroup) g.extra.getParent();
+                if (old != null) {
+                    // 同一行在层级切换时会再次挂载，先摘掉，否则 addView 抛异常
+                    old.removeView(g.extra);
+                }
+                int at = 1 + Math.max(0, Math.min(g.extraAt, g.ids.length));
+                rowsBox.addView(g.extra, at, new LinearLayout.LayoutParams(panelW, dp(48)));
+                rowsBox.measure(View.MeasureSpec.makeMeasureSpec(panelW, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.UNSPECIFIED);
+            }
+        }
 
         if (rowsBox.getMeasuredHeight() > avail) {
             scroll.setLayoutParams(new LinearLayout.LayoutParams(

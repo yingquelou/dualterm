@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  更多（竖排三点），顶栏右侧的菜单入口。
+
+  为什么这个点阵要画出来、不用字符 `⋮`（U+22EE）：它曾经就是 `@string/menu` 的
+  文本值，18sp 直接画在 40dp 按钮里。U+22EE 属于数学符号区，多数机型的默认字体
+  自己不收，走 fallback 字体——字形纵向范围比拉丁字母高，落在行框之外，靠下的
+  那一颗点就被行高裁掉：真机上出现「下面第三点缺损甚至消失」，而它又是菜单的
+  **唯一**入口，缺一颗点等于入口不可辨。字体、字号、系统字体缩放都会影响这个
+  结果，唯一稳的做法是自己画三颗圆。
+
+  几何取自 Material 的 more_vert：24 网格，圆心 (12,6)/(12,12)/(12,18)，半径 1.9，
+  与其它 ic_* 的描边 2 同视觉重量。颜色一律 #FFFFFFFF，运行时 setTint 决定。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,6 m-1.9,0 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0
+                          M12,12 m-1.9,0 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0
+                          M12,18 m-1.9,0 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+</vector>
