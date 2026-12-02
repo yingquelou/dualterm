@@ -75,6 +75,22 @@ java -cp "/tmp/tt:$ANDROID_HOME/platforms/android-36/android.jar" TarTest
 
 **UI 渲染实测**（`tools/verify_spinner.py`，需真机）：不是桌面回归——靠 adb 逐模式展开下拉、dump 文本、统计截图像素，验证大字体等环境下控件确实可见。改了自绘/系统控件的排版后手动跑一次。
 
+**渲染性能基线**（`tools/Perf.java`，不是回归、不进 CI）：
+
+```bash
+JAVA_HOME=.toolchain/jdk/jdk-17.0.2
+rm -rf build/perf && mkdir -p build/perf
+"$JAVA_HOME/bin/javac" -encoding UTF-8 -sourcepath app/src/main/java \
+    -d "$(cygpath -w $PWD/build/perf)" \
+    app/src/main/java/dev/dualterm/term/TerminalEmulator.java tools/Perf.java
+"$JAVA_HOME/bin/java" -Xmx1g -cp "$(cygpath -w $PWD/build/perf)" Perf
+```
+
+输出解析吞吐、宽度重排耗时、每帧逐格算术、scrollback 常驻内存。改了 `append` /
+`resize` / `reflow` / 行存储结构后跑一次并更新 `docs/dev/performance.md`。
+真机帧耗时用 `adb shell dumpsys gfxinfo dev.dualterm.debug framestats`，取
+`issueDrawCommandsStart − drawStart`（即 `onDraw` 加排版）。
+
 ## 发布
 
 `.github/workflows/release.yml` 负责发版。推送 `v*` tag 即出包并创建 Release：
