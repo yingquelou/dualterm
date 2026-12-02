@@ -1567,6 +1567,13 @@ public class TerminalView extends View {
         }
     }
 
+    /** 读屏是否开着。每帧问一次不算贵（读的是本地缓存字段，不是 binder 调用）。 */
+    private boolean isA11yEnabled() {
+        AccessibilityManager am = (AccessibilityManager)
+                getContext().getSystemService(Context.ACCESSIBILITY_SERVICE);
+        return am != null && am.isEnabled();
+    }
+
     /** 真正发事件；把三项基线更新到当前值，避免读取期间状态漂移。 */
     private void dispatchA11yChanged(long total, int contentHash, long now) {
         a11yPending = false;
@@ -1856,6 +1863,9 @@ public class TerminalView extends View {
         int a11yTotal;
         int contentHash = 0;
         int contentRight = 0;
+        // 读屏没开时整个指纹循环都是白算：a11yTotal/hash 唯一的去处是
+        // notifyA11yChanged，而它在无障碍关闭时连事件都不发。
+        boolean a11yOn = isA11yEnabled();
         synchronized (emulator) {
             int evicted = emulator.getEvictedRows();
             int scrollbackCount = emulator.getScrollbackCount();
@@ -1891,8 +1901,11 @@ public class TerminalView extends View {
                     drawLine(canvas, line, row);
                     // 内容指纹：只取每格码点，与绘制同一遍循环、同锁，不额外遍历。
                     // 进度条原地刷新时行数与滚动都不变，靠它让读屏感知到文本变化。
-                    for (int c = 0; c < line.text.length; c++) {
-                        contentHash = contentHash * 31 + line.text[c];
+                    // 只算到内容右缘（空白格不承载信息），且读屏关着时整段跳过。
+                    if (a11yOn) {
+                        for (int c = 0; c < end; c++) {
+                            contentHash = contentHash * 31 + line.text[c];
+                        }
                     }
                 }
                 // 选区高亮：半透明叠层压在文字上。行号换算与绘制共用同一把锁，
@@ -2116,16 +2129,28 @@ public class TerminalView extends View {
         float top = padY + row * cellHeight;
         float baseline = top - ascent;
         // 行宽可能大于可视列数（固定行宽 / 不折行）；超出可视区的部分由 onDraw
-        // 的 clipRect 裁掉，这里按内容宽度画，横向平移时才不会缺右侧
+        // 的 clipRect 裁掉。但**不要**真的画到裁剪区外：不折行按 1024 列存，画整行
+        // 等于每行让 Skia 排版 1024 个字再丢掉 98%，真机实测一帧 13ms（见
+        // roadmap「渲染性能」一节）。这里只画可视窗口，横向平移和裁剪仍只在 onDraw 做一次。
         int cells = Math.min(contentCols, line.text.length);
-        int col = 0;
+        int from = Math.max(0, xOffset);
+        int to = Math.min(cells, xOffset + gridCols + 1);   // +1：容下被截半的宽字符
+        if (from >= to) {
+            return;
+        }
+        // 窗口起点落在宽字符的占位尾格（码点 0）上时退一格，从字符头开始画，
+        // 否则那一格是空的、左边会缺半个字
+        if (line.text[from] == 0 && from > 0) {
+            from--;
+        }
+        int col = from;
 
-        while (col < cells) {
+        while (col < to) {
             int fg = line.fg[col];
             int bg = line.bg[col];
             int attr = line.attr[col];
             int start = col;
-            while (col < cells && line.fg[col] == fg && line.bg[col] == bg && line.attr[col] == attr) {
+            while (col < to && line.fg[col] == fg && line.bg[col] == bg && line.attr[col] == attr) {
                 col++;
             }
             int end = col;
