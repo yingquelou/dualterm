@@ -1063,8 +1063,8 @@ public class MainActivity extends Activity
         if (!local && docker) {
             label.append(" · docker");
         }
-        // ▾ 是「可下拉」的提示，本地/容器两边保持一致
-        label.append(" ▾");
+        // 不再在文案里拼 ▾：三角是字体字形，与实际能否下拉无关（会话事件时
+        // chip 一样可点），却每次都让 chip 的宽度跟着字数抖一下。
         // 每帧状态刷新都会走到这里，同文本就不重设，免得白触发一次 layout
         if (!label.toString().contentEquals(btnMode.getText())) {
             btnMode.setText(label);
