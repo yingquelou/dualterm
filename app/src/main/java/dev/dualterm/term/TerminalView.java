@@ -85,7 +85,21 @@ public class TerminalView extends View {
     private static final int COLOR_CURSOR = 0xFF7CE38B;
     private static final int COLOR_HINT = 0xFF8A90A0;
 
+    /**
+     * 网格字符专用画笔。样式一律经 {@link #setTextStyle} 切换——只在真的变了才调
+     * Paint.setter，避免每段文本都重设一遍（每次 setter 都会让 Skia 的字形缓存键失效）。
+     */
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    /**
+     * 装饰层专用：空屏提示、选区浮动条、上滚胶囊。
+     *
+     * <p>跟 textPaint 分开而不是共用一支：装饰层要临时改字号/颜色/粗细，共用就得在
+     * 每处「画完手工恢复」，漏一处就串味（改字号后整屏文字集体变小就是这么来的）。
+     * 分开之后网格那支只按闸门切样式，装饰层想怎么改都不影响下一帧的正文。
+     */
+    private final Paint uiPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
 
@@ -128,6 +142,22 @@ public class TerminalView extends View {
     private float ascent = -12f;
     private float padX;
     private float padY;
+
+    /**
+     * 列左边界（视图坐标，整数像素）：{@code colX[i] = round(padX) + round(i * cellWidth)}。
+     *
+     * <p>两个用处：一是相邻的背景段共用同一个边界值，字宽带小数时相邻矩形不会错开
+     * 半个像素漏出竖缝；二是每帧不再做「列号 × 字宽」的浮点乘法，交给 Skia 的也是
+     * 整数坐标（字距不会随列号累积漂移）。长度 ≥ max(contentCols, gridCols) + 2，
+     * 在 {@link #computeGrid} 里重建。
+     */
+    private int[] colX = new int[128];
+
+    /** textPaint 当前实际样式。与期望值相同就跳过 setter，见 {@link #setTextStyle}。 */
+    private int styledFg = Integer.MIN_VALUE;
+    private boolean styledBold;
+    private boolean styledUnderline;
+    private boolean styledStrike;
 
     private int gridRows = 24;
     private int gridCols = 80;
@@ -1644,7 +1674,46 @@ public class TerminalView extends View {
             postGridApply();
         }
         // 字号/视口变了，单元格像素尺寸跟着变，及时同步（XTWINOPS 应答依赖）
+        rebuildColX();
         pushTextMetrics(session);
+    }
+
+    /** 重建列边界表。{@link #computeGrid} 与行宽变更后都要走一次。 */
+    private void rebuildColX() {
+        int need = Math.max(contentCols, gridCols) + 2;
+        if (colX.length < need) {
+            colX = new int[need];
+        }
+        int left = Math.round(padX);
+        for (int i = 0; i < need; i++) {
+            colX[i] = left + Math.round(i * cellWidth);
+        }
+    }
+
+    /**
+     * 切换网格文字的样式，值没变不碰 Paint。
+     *
+     * <p>drawLine 是按「颜色+属性」分段画的，同一行里常见几十段同色文本；每段都
+     * setColor/setFakeBoldText/… 会把 Skia 已经缓存的字形条目丢掉，彩色输出
+     * （编译日志、ls --color）下尤其明显。这里记住上次真正设下去的值。
+     */
+    private void setTextStyle(int color, boolean bold, boolean underline, boolean strike) {
+        if (color != styledFg) {
+            textPaint.setColor(color);
+            styledFg = color;
+        }
+        if (bold != styledBold) {
+            textPaint.setFakeBoldText(bold);
+            styledBold = bold;
+        }
+        if (underline != styledUnderline) {
+            textPaint.setUnderlineText(underline);
+            styledUnderline = underline;
+        }
+        if (strike != styledStrike) {
+            textPaint.setStrikeThruText(strike);
+            styledStrike = strike;
+        }
     }
 
     /**
@@ -1853,8 +1922,6 @@ public class TerminalView extends View {
             return;
         }
         TerminalEmulator emulator = session.getEmulator();
-        textPaint.setTextSize(sp(textSizeSp));
-        textPaint.setTypeface(Typeface.MONOSPACE);
 
         // Line 是可变对象（读线程 append 会原地改写字符/属性数组），锁外遍历会出现
         // 一帧里半行旧半行新的撕裂。绘制整帧持 emulator 的监视器锁拿一致性视图：
@@ -1862,47 +1929,38 @@ public class TerminalView extends View {
         // 注意 getLine/getScrollbackLine 是 synchronized 方法，监视器可重入，无死锁面。
         int a11yTotal;
         int contentHash = 0;
-        int contentRight = 0;
         // 读屏没开时整个指纹循环都是白算：a11yTotal/hash 唯一的去处是
         // notifyA11yChanged，而它在无障碍关闭时连事件都不发。
         boolean a11yOn = isA11yEnabled();
         synchronized (emulator) {
-            int evicted = emulator.getEvictedRows();
-            int scrollbackCount = emulator.getScrollbackCount();
-            anchorToContent(evicted, scrollbackCount);
-            followCursorX(emulator);
+            // 视口同步集中在绘制之前一次做完（阅读位置补偿、光标横向跟随、内容右缘、
+            // 偏移夹紧）。这些以前混在绘制循环里：画到一半才把 xOffset 夹小，只好整帧
+            // 画完再 postInvalidate 补一帧——一帧可能画两遍，而且「画出来的」与
+            // 「状态里的」短暂不一致。这样绘制阶段只读状态，行为好推理也好测。
+            syncViewport(emulator);
+            int evicted = frameEvicted;
+            int scrollbackCount = frameScrollback;
             // 横向平移一次覆盖整块内容（行、背景、选区、光标）：clip 到可视区，
             // translate 到 xOffset 对应的列。逐处加偏移容易漏，且宽字符/run 拆分的
-            // 坐标都在 drawLine 内部算。
+            // 坐标都在 drawLine 内部算。裁剪边界与平移量都取整像素：列坐标表本来就是
+            // 整数，两者同取整才不会在最右一列漏出半像素。
             canvas.save();
-            canvas.clipRect(padX, padY,
-                    padX + gridCols * cellWidth, padY + gridRows * cellHeight);
-            if (xOffset != 0) {
-                canvas.translate(-xOffset * cellWidth, 0f);
+            canvas.clipRect(colX[0], (int) Math.floor(padY),
+                    colX[gridCols], (int) Math.ceil(padY + gridRows * cellHeight));
+            int shift = Math.round(xOffset * cellWidth);
+            if (shift != 0) {
+                canvas.translate(-shift, 0f);
             }
+            int topGlobal = evicted + scrollbackCount - scrollOffset;
             for (int row = 0; row < gridRows; row++) {
-                int virtualRow = row - scrollOffset;
-                TerminalEmulator.Line line;
-                if (virtualRow >= 0) {
-                    line = emulator.getLine(virtualRow);
-                } else {
-                    int index = scrollbackCount + virtualRow;
-                    line = index >= 0 ? emulator.getScrollbackLine(index) : null;
-                }
+                TerminalEmulator.Line line = lineAt(emulator, row, scrollbackCount);
                 if (line != null) {
-                    // 反向找最后一个非空白格：横向偏移的上限按真实内容算，不按存储宽
-                    int end = line.text.length;
-                    while (end > 0 && (line.text[end - 1] == 0 || line.text[end - 1] == ' ')) {
-                        end--;
-                    }
-                    if (end > contentRight) {
-                        contentRight = end;
-                    }
                     drawLine(canvas, line, row);
                     // 内容指纹：只取每格码点，与绘制同一遍循环、同锁，不额外遍历。
                     // 进度条原地刷新时行数与滚动都不变，靠它让读屏感知到文本变化。
                     // 只算到内容右缘（空白格不承载信息），且读屏关着时整段跳过。
                     if (a11yOn) {
+                        int end = contentEndOf(line);
                         for (int c = 0; c < end; c++) {
                             contentHash = contentHash * 31 + line.text[c];
                         }
@@ -1911,36 +1969,27 @@ public class TerminalView extends View {
                 // 选区高亮：半透明叠层压在文字上。行号换算与绘制共用同一把锁，
                 // 不会拿到撕裂的坐标
                 if (selecting || selActive) {
-                    int global = evicted + scrollbackCount - scrollOffset + row;
+                    int global = topGlobal + row;
                     if (global >= selStartRow && global <= selEndRow) {
-                        int from = global == selStartRow ? selStartCol : 0;
-                        int to = global == selEndRow ? selEndCol : contentCols - 1;
-                        from = Math.max(0, from);
-                        to = Math.min(contentCols - 1, to);
+                        int from = Math.max(0, global == selStartRow ? selStartCol : 0);
+                        int to = Math.min(contentCols - 1,
+                                global == selEndRow ? selEndCol : contentCols - 1);
                         if (from <= to) {
                             fillPaint.setColor(0x597CE38B);
-                            rect.set(padX + from * cellWidth, padY + row * cellHeight,
-                                    padX + (to + 1) * cellWidth, padY + (row + 1) * cellHeight);
+                            rect.set(colX[from], padY + row * cellHeight,
+                                    colX[to + 1], padY + (row + 1) * cellHeight);
                             canvas.drawRect(rect, fillPaint);
                         }
                     }
                 }
             }
 
-            viewportTopGlobal = evicted + scrollbackCount - scrollOffset;
+            viewportTopGlobal = topGlobal;
             a11yTotal = evicted + scrollbackCount;
             if (scrollOffset == 0 && emulator.isCursorVisible()) {
                 drawCursor(canvas, emulator);
             }
             canvas.restore();
-            // 内容变窄（清屏、切回窄行宽）后把视口拉回，别停在空白区。
-            // 本帧已经按旧偏移画完，夹紧后要补一帧，否则状态与画面不一致
-            visibleContentRight = contentRight;
-            int xBeforeClamp = xOffset;
-            clampXOffset();
-            if (xOffset != xBeforeClamp) {
-                postInvalidateOnAnimation();
-            }
         }
         // 通知放在锁外：sendAccessibilityEvent 是跨进程调用，不占着仿真器的锁
         seenA11yTotal = a11yTotal;
@@ -1948,6 +1997,77 @@ public class TerminalView extends View {
         notifyA11yChanged(a11yTotal, contentHash);
         scheduleA11yCatchUp();
 
+        drawOverlays(canvas);
+    }
+
+    /** 绘制前的视口同步：只改状态，不画东西。见 {@link #onDraw} 里的说明。 */
+    private void syncViewport(TerminalEmulator emulator) {
+        int evicted = emulator.getEvictedRows();
+        int scrollbackCount = emulator.getScrollbackCount();
+        anchorToContent(evicted, scrollbackCount);
+        followCursorX(emulator);
+        updateVisibleContentRight(emulator, scrollbackCount);
+        clampXOffset();
+        frameEvicted = evicted;
+        frameScrollback = scrollbackCount;
+    }
+
+    /** 本帧的行数快照（{@link #syncViewport} 填，绘制循环读）。 */
+    private int frameEvicted;
+    private int frameScrollback;
+
+    /**
+     * 统计可见内容的最右列 + 1，横向偏移的上限按它算。
+     *
+     * <p>内容列宽等于可视列宽时横向溢出恒为 0，直接跳过——默认的「跟随屏幕」
+     * 走的就是这条，等于这项统计在默认配置下不花钱。
+     */
+    private void updateVisibleContentRight(TerminalEmulator emulator, int scrollbackCount) {
+        if (contentCols <= gridCols) {
+            visibleContentRight = gridCols;
+            return;
+        }
+        int right = gridCols;
+        for (int row = 0; row < gridRows; row++) {
+            TerminalEmulator.Line line = lineAt(emulator, row, scrollbackCount);
+            if (line == null) {
+                continue;
+            }
+            int end = contentEndOf(line);
+            if (end > right) {
+                right = end;
+            }
+        }
+        visibleContentRight = right;
+    }
+
+    /** 视口第 row 行对应的 {@link TerminalEmulator.Line}（0 起算的屏幕行，可落到历史里）。 */
+    private TerminalEmulator.Line lineAt(TerminalEmulator emulator, int row, int scrollbackCount) {
+        int virtualRow = row - scrollOffset;
+        if (virtualRow >= 0) {
+            return emulator.getLine(virtualRow);
+        }
+        int index = scrollbackCount + virtualRow;
+        return index >= 0 ? emulator.getScrollbackLine(index) : null;
+    }
+
+    /** 行内最后一个非空白格之后的位置（宽字符占位尾格按空白算）。 */
+    private static int contentEndOf(TerminalEmulator.Line line) {
+        int end = line.text.length;
+        while (end > 0 && (line.text[end - 1] == 0 || line.text[end - 1] == ' ')) {
+            end--;
+        }
+        return end;
+    }
+
+    /**
+     * 覆盖层：选区手柄、浮动条、上滚胶囊。
+     *
+     * <p>在内容层的 save/clip/translate 之外绘制，坐标就是屏幕坐标；画笔也用独立的
+     * uiPaint / fillPaint，不会把网格文字的样式带跑偏。放锁外是因为它们只读视口
+     * 快照，不必占着仿真器的锁做布局计算。
+     */
+    private void drawOverlays(Canvas canvas) {
         // 选区辅助游标先画，浮动条压在最上层
         if (selActive && !selectionEmpty()) {
             updateHandlePositions();
@@ -1974,7 +2094,8 @@ public class TerminalView extends View {
      * 用户手动拖到左边看开头时，光标没动，就不该把他拽回去；下一次输入/换行
      * 光标一移动，再跟随到可见位置（长行输入时不然就是盲打）。
      *
-     * <p>调用点在 onDraw 的仿真器锁内（要读 cursorCol，同一把锁拿一致视图）。
+     * <p>调用点在 {@link #syncViewport} 里（持仿真器锁，要读 cursorCol 拿一致视图），
+     * 偏移的合法性由紧随其后的 {@link #clampXOffset} 统一保证。
      */
     private void followCursorX(TerminalEmulator emulator) {
         if (dragging || isFlinging() || scrollOffset != 0 || !emulator.isCursorVisible()) {
@@ -1991,7 +2112,8 @@ public class TerminalView extends View {
         } else if (col >= xOffset + gridCols) {
             xOffset = col - gridCols + 1;
         }
-        clampXOffset();
+        // 不在这里夹紧：此刻 visibleContentRight 还是上一帧的值，夹早了会把视口
+        // 锁在旧上限上。syncViewport 先更新内容右缘，再统一 clampXOffset。
     }
 
     /** 惯性滑动进行中：此时视口由 Scroller 驱动，跟随逻辑必须让位。 */
@@ -2018,10 +2140,7 @@ public class TerminalView extends View {
      */
     private void drawSelectionBar(Canvas canvas) {
         String[] labels = {"复制", "全选", "取消"};
-        textPaint.setTextSize(sp(12));
-        textPaint.setFakeBoldText(false);
-        textPaint.setUnderlineText(false);
-        textPaint.setStrikeThruText(false);
+        uiPaint.setTextSize(sp(12));
 
         float h = dp(30);
         float gap = dp(16);
@@ -2029,7 +2148,7 @@ public class TerminalView extends View {
         float w = 0;
         float[] tw = new float[labels.length];
         for (int i = 0; i < labels.length; i++) {
-            tw[i] = textPaint.measureText(labels[i]);
+            tw[i] = uiPaint.measureText(labels[i]);
             w += tw[i] + padH * 2;
             if (i < labels.length - 1) {
                 w += gap;
@@ -2055,19 +2174,18 @@ public class TerminalView extends View {
         rect.set(selBarRect);
         canvas.drawRoundRect(rect, h / 2f, h / 2f, fillPaint);
 
-        Paint.FontMetrics fm = textPaint.getFontMetrics();
+        Paint.FontMetrics fm = uiPaint.getFontMetrics();
         float baseline = top + h / 2f - (fm.ascent + fm.descent) / 2f;
         float x = left;
         for (int i = 0; i < labels.length; i++) {
             selBarButton[i].set(x, top, x + tw[i] + padH * 2, top + h);
-            textPaint.setColor(COLOR_FG);
-            canvas.drawText(labels[i], x + padH, baseline, textPaint);
+            uiPaint.setColor(COLOR_FG);
+            canvas.drawText(labels[i], x + padH, baseline, uiPaint);
             x += tw[i] + padH * 2;
             if (i < labels.length - 1) {
                 x += gap;
             }
         }
-        textPaint.setTextSize(sp(textSizeSp));
     }
 
     /**
@@ -2077,15 +2195,12 @@ public class TerminalView extends View {
      */
     private void drawScrollPill(Canvas canvas) {
         String label = "↓ " + scrollOffset + " 行 · 回到底部";
-        textPaint.setTextSize(sp(11));
-        textPaint.setFakeBoldText(false);
-        textPaint.setUnderlineText(false);
-        textPaint.setStrikeThruText(false);
-        textPaint.setColor(0xFF101014);
+        uiPaint.setTextSize(sp(11));
+        uiPaint.setColor(0xFF101014);
 
         float padH = dp(10);
         float h = dp(26);
-        float w = textPaint.measureText(label) + padH * 2;
+        float w = uiPaint.measureText(label) + padH * 2;
         float left = Math.max(dp(4), getWidth() - w - dp(6));
         float top = Math.max(dp(4), getHeight() - h - dp(6));
         scrollPill.set(left, top, left + w, top + h);
@@ -2094,11 +2209,9 @@ public class TerminalView extends View {
         rect.set(scrollPill);
         canvas.drawRoundRect(rect, h / 2f, h / 2f, fillPaint);
 
-        Paint.FontMetrics fm = textPaint.getFontMetrics();
+        Paint.FontMetrics fm = uiPaint.getFontMetrics();
         float baseline = top + h / 2f - (fm.ascent + fm.descent) / 2f;
-        canvas.drawText(label, left + padH, baseline, textPaint);
-
-        textPaint.setColor(COLOR_FG);
+        canvas.drawText(label, left + padH, baseline, uiPaint);
     }
 
     /**
@@ -2164,8 +2277,7 @@ public class TerminalView extends View {
 
             if ((drawBg & 0xFFFFFF) != (COLOR_BG & 0xFFFFFF)) {
                 fillPaint.setColor(drawBg);
-                rect.set(padX + start * cellWidth, top,
-                        padX + end * cellWidth, top + cellHeight);
+                rect.set(colX[start], top, colX[end], top + cellHeight);
                 canvas.drawRect(rect, fillPaint);
             }
 
@@ -2173,10 +2285,10 @@ public class TerminalView extends View {
                 continue;
             }
 
-            textPaint.setColor(drawFg);
-            textPaint.setFakeBoldText((attr & TerminalEmulator.ATTR_BOLD) != 0);
-            textPaint.setUnderlineText((attr & TerminalEmulator.ATTR_UNDERLINE) != 0);
-            textPaint.setStrikeThruText((attr & TerminalEmulator.ATTR_STRIKE) != 0);
+            setTextStyle(drawFg,
+                    (attr & TerminalEmulator.ATTR_BOLD) != 0,
+                    (attr & TerminalEmulator.ATTR_UNDERLINE) != 0,
+                    (attr & TerminalEmulator.ATTR_STRIKE) != 0);
 
             // 逐格推进：宽字符单独画并占两列，窄字符攒成一段一次画。
             // 不能把宽字符和它后面的字符塞进同一个 drawText——宽字形会自己撑开两倍宽，
@@ -2198,7 +2310,7 @@ public class TerminalView extends View {
                         extra.getChars(0, extra.length(), drawBuf, n);
                         n += extra.length();
                     }
-                    canvas.drawText(drawBuf, 0, n, padX + i * cellWidth, baseline, textPaint);
+                    canvas.drawText(drawBuf, 0, n, colX[i], baseline, textPaint);
                     i++;
                     continue;
                 }
@@ -2214,7 +2326,7 @@ public class TerminalView extends View {
                     n += Character.toChars(c2, drawBuf, n);
                     i++;
                 }
-                canvas.drawText(drawBuf, 0, n, padX + runStart * cellWidth, baseline, textPaint);
+                canvas.drawText(drawBuf, 0, n, colX[runStart], baseline, textPaint);
             }
         }
     }
@@ -2226,14 +2338,14 @@ public class TerminalView extends View {
             return;
         }
         float top = padY + row * cellHeight;
-        float left = padX + col * cellWidth;
+        float left = colX[col];
         int shape = emulator.getCursorShape();
         float thick = Math.max(2f, cellHeight / 12f);
 
         fillPaint.setColor(COLOR_CURSOR);
         if (shape == 3 || shape == 4) {
             // DECSCUSR 3/4：下划线光标（vim 的 guicursor / 部分程序在非插入模式用它）
-            rect.set(left, top + cellHeight - thick, left + cellWidth, top + cellHeight);
+            rect.set(left, top + cellHeight - thick, colX[col + 1], top + cellHeight);
             canvas.drawRect(rect, fillPaint);
             return;
         }
@@ -2244,32 +2356,37 @@ public class TerminalView extends View {
             return;
         }
 
-        rect.set(left, top, left + cellWidth, top + cellHeight);
+        rect.set(left, top, colX[col + 1], top + cellHeight);
         canvas.drawRect(rect, fillPaint);
 
         TerminalEmulator.Line line = emulator.getLine(row);
         if (line != null && col < line.text.length && line.text[col] != 0 && line.text[col] != ' ') {
-            textPaint.setColor(COLOR_BG);
-            textPaint.setFakeBoldText(false);
-            textPaint.setUnderlineText(false);
-            textPaint.setStrikeThruText(false);
-            canvas.drawText(new String(Character.toChars(line.text[col])),
-                    left, top - ascent, textPaint);
+            // 反色显示光标下的字符：走同一支 textPaint，所以要显式把样式切回来，
+            // 否则会继承上一段文本的粗体/下划线。缓冲复用 drawBuf，不每帧 new String。
+            setTextStyle(COLOR_BG, false, false, false);
+            int cp = line.text[col];
+            String extra = line.extraAt(col);
+            ensureDrawBuf(extrasLen(extra) + 2);
+            int n = Character.toChars(cp, drawBuf, 0);
+            if (extra != null) {
+                extra.getChars(0, extra.length(), drawBuf, n);
+                n += extra.length();
+            }
+            canvas.drawText(drawBuf, 0, n, left, top - ascent, textPaint);
         }
     }
 
     private void drawHint(Canvas canvas) {
-        textPaint.setTextSize(sp(12));
-        textPaint.setColor(COLOR_HINT);
-        textPaint.setFakeBoldText(false);
-        textPaint.setUnderlineText(false);
-        textPaint.setStrikeThruText(false);
+        // 装饰层用 uiPaint（默认无衬线）：中文提示用等宽字体的 fallback 反而难认，
+        // 而且不必为了画一句提示去动网格文字的画笔状态。
+        uiPaint.setTextSize(sp(12));
+        uiPaint.setColor(COLOR_HINT);
         // 长按不再绑菜单（长按留给将来的选区），所以这里只教「怎么起会话」，
         // 菜单入口在可见控件上：顶栏右上角的三点 / 长按键行的 ⌨
         String hint = "点左上角「本地 / 容器」开始 · 菜单在顶栏右上角";
-        float w = textPaint.measureText(hint);
+        float w = uiPaint.measureText(hint);
         canvas.drawText(hint, Math.max(padX, (getWidth() - w) / 2f),
-                getHeight() / 2f, textPaint);
+                getHeight() / 2f, uiPaint);
     }
 
     /* -------------------- 触摸：本地滚动 / 鼠标上报 -------------------- */
