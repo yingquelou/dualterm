@@ -25,8 +25,9 @@ proot --kill-on-exit --link2symlink -0 -r <rootfs> \
 - **命令**三种：`<登录shell> -l`（默认）、镜像的 `ENTRYPOINT + CMD`（原样 argv，
   不拆词——shell form 的 CMD 就是一个 argv 项）、`<登录shell> -lc "<自定义命令>"`。
 - **时区**：`Tz.forContainer()` 先看 rootfs 有没有 `usr/share/zoneinfo/<区名>`，
-  有就给区名（夏令时正确），没有就给 POSIX 固定偏移（东八区是 `TZ=UTC-8`，
-  POSIX 反号）。精简镜像基本都没 tzdata，所以默认走固定偏移。
+  有就给区名（夏令时正确），没有就给 POSIX 固定偏移（东八区 `<UTC+8>-8`，偏移号是
+  POSIX 反号）。区名必须套尖括号：`TZ=UTC-8` 在 musl 下时间对但缩写打印成 `UTC`，
+  真机实测才看得出来。精简镜像基本都没 tzdata，所以默认走固定偏移。
 - 工作目录为空或相对路径一律回落 `/root`：`-w` 传相对路径会相对 proot 自己的
   当前目录解析，结果不可预期。
 
