@@ -18,7 +18,7 @@
 | 零第三方依赖 | `bash tools/check-zero-deps.sh` | 「只取一两个类」让 APK 从 526KB 回到 1.9MB |
 | 文档链接与锚点 | `python3 tools/check_docs.py --verbose` | 拆分、改名后留下死链（2026-12 一次查出 8 处） |
 | 桌面回归八套 | `bash tools/run-desktop-tests.sh` | 逻辑回归；此前只在打 tag 时跑 |
-| APK 体积 < 1MB | `release.yml` 的「校验产物」 | 体积越过 [scope.md](scope.md) 的硬边界 |
+| APK 体积在账本内 | `python3 tools/check_apk_budget.py app/build/outputs/apk/release/app-release.apk` | 某一桶悄悄涨了没人说得清；账本在 `tools/apk-budget.tsv`，规则见 [scope.md](scope.md) 第三节第 3 条 |
 
 `check_docs.py` 按 GitHub 的 slug 规则算锚点（小写、删标点、空格转连字符、
 同名标题加 `-1`），不做模糊匹配——猜错就是死链。`run-desktop-tests.sh` 会自己

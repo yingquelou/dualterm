@@ -61,7 +61,7 @@ F-Droid 只允许少数几种预编译二进制（Debian main、可信 Maven 仓
 
 定位是第三方 F-Droid 兼容仓库，直接收录开发者自己签名、发布在 GitHub tagged release 上的 APK，每天抓一次更新。对本项目几乎是量身定做：
 
-- 符合项：MIT、无追踪器、GitHub Release 有 APK 资产、单包 0.55MB（上限 30MB）、包名唯一、有长期维护意图。
+- 符合项：MIT、无追踪器、GitHub Release 有 APK 资产、单包 568KB（上限 30MB）、包名唯一、有长期维护意图。
 - 预编译 proot 不构成拒绝理由：其政策对非自由组件按 Anti-Feature 披露而非一律拒绝，而 proot / talloc 本身就是自由软件——申请时主动说明即可，不要等对方来问。
 - 更新链路零成本：`release.yml` 现有的 `dualterm-<版本>.apk` + `SHA256SUMS` 命名正好被它识别。
 - 与 GitHub 包同签名，用户可以在两个来源之间无缝升级，这是它比 F-Droid 主库更省事的地方。

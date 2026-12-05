@@ -112,10 +112,11 @@ apksigner verify --print-certs dualterm-<版本>.apk | grep "SHA-256"
 本地出签名包走同一条路：`./gradlew assembleRelease`（未设置环境变量时使用测试签名），环境变量 `DT_KEYSTORE` / `DT_STORE_PASSWORD` / `DT_KEY_ALIAS` / `DT_KEY_PASSWORD` 可覆盖。
 
 **Release 开 R8 + 资源收缩**（2026-11-28 起）：`minifyEnabled true` + `shrinkResources true`。
-`dependencies` 块是空的（零第三方依赖），Release 约 **533KB**（545,612 字节，
-2026-11-28 加了七个矢量图标与快速访问栏编辑器）：dex 三百多 KB、
-so 397KB（三 ABI 各一份 proot）、res 与 arsc 各几十 KB。代码里没有反射，
-`proguard-rules.pro` 只保 JNI 入口 `NativePty`。
+`dependencies` 块是空的（零第三方依赖），Release **568,348 字节**（2026-12-05 实测；
+2026-11-28 时为 545,612 字节）：dex 131KB、三个 ABI 各一份 proot 共 407KB、
+res 与 arsc 各十几 KB。逐桶预算与依据在 [`tools/apk-budget.tsv`](../../tools/apk-budget.tsv)，
+打 tag 时由 `tools/check_apk_budget.py` 核对（规则见 [scope.md](scope.md) 第三节第 3 条）。
+代码里没有反射，`proguard-rules.pro` 只保 JNI 入口 `NativePty`。
 
 同一天曾为容器面板引入 AndroidX / Material：不开压缩 5,634,872 字节、
 开压缩 1,997,832 字节。按依赖准入规则（见 [roadmap.md](roadmap.md) 硬约束 1）
