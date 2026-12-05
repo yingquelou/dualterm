@@ -174,6 +174,13 @@ public class TerminalView extends View {
     private int maxSizeSp = 28;
 
     private int scrollOffset;
+
+    /* -------------------- 搜索 -------------------- */
+
+    /** 命中列表（全局行号坐标），空表示没有生效中的搜索。 */
+    private java.util.List<TerminalEmulator.Match> searchHits = new java.util.ArrayList<>();
+    /** 当前停在第几个命中；-1 表示还没定位。 */
+    private int searchIndex = -1;
     private boolean ctrlDown;
     private boolean altDown;
 
@@ -770,8 +777,19 @@ public class TerminalView extends View {
     }
 
     /**
-     * 粘贴文本。程序若开了括号粘贴（DECSET 2004），就用 ESC[200~/ESC[201~ 把内容包起来——
-     * 否则多行内容会被当成多次回车逐行执行（粘贴 token、粘贴多行命令时尤其危险）。
+     * 粘贴文本。
+     *
+     * <p>多行的处理分两种情况，因为风险根本不同：
+     * <ul>
+     *   <li><b>程序开了括号粘贴</b>（DECSET 2004，bash/zsh/fish、vim、nano 都会开）：内容用
+     *       ESC[200~ … ESC[201~ 包起来，readline 把它当「一整块插入」，换行只是插进缓冲区，
+     *       不按回车就不执行。这时不弹确认——多一次点击只会让人习惯性点确定。</li>
+     *   <li><b>没开括号粘贴</b>（sh、ash、cat、以及任何裸读 stdin 的程序）：每个换行都是
+     *       一次回车，等于把剪贴板逐行「执行」一遍。实测整屏复制再粘贴，shell 会把 63 行
+     *       提示符当命令逐条跑；屏上若正好有 {@code rm -rf} 之类的一行就是事故。
+     *       Windows Terminal / PuTTY 对这种情况都弹确认，这里对齐，并给前几行预览——
+     *       光看「约 63 行」判断不出粘的是不是自己以为的那段。</li>
+     * </ul>
      */
     public void pasteText(String text) {
         if (session == null || text == null || text.isEmpty()) {
@@ -783,11 +801,9 @@ public class TerminalView extends View {
             hint("剪贴板里没有可粘贴的文本");
             return;
         }
-        if (dev.dualterm.util.PasteSanitize.countLines(text) > 1) {
-            // 多行粘贴必须确认：每一行都会作为独立输入立即发给 PTY（相当于
-            // 逐行按回车）。实测把整屏复制再粘贴，shell 就把 63 行提示符当
-            // 命令逐条"执行"了——屏幕内容若含 rm -rf 之类的行就是事故。
-            // Windows Terminal / PuTTY 对多行粘贴都有确认框，这里对齐。
+        boolean multi = dev.dualterm.util.PasteSanitize.countLines(text) > 1;
+        boolean bracketed = session.getEmulator().isBracketedPaste();
+        if (multi && !bracketed && pasteConfirmEnabled()) {
             confirmMultilinePaste(text);
         } else {
             doPaste(text);
@@ -797,20 +813,78 @@ public class TerminalView extends View {
         }
     }
 
+    /** 多行粘贴确认开关（默认开，菜单里可关）。 */
+    private boolean pasteConfirmEnabled() {
+        return getContext().getSharedPreferences("dualterm",
+                android.content.Context.MODE_PRIVATE).getBoolean("paste_confirm", true);
+    }
+
     private void confirmMultilinePaste(final String text) {
         int lineCount = dev.dualterm.util.PasteSanitize.countLines(text);
-        new android.app.AlertDialog.Builder(getContext())
+        final android.content.Context ctx = getContext();
+
+        android.widget.LinearLayout box = new android.widget.LinearLayout(ctx);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = (int) dp(18);
+        box.setPadding(pad, (int) dp(8), pad, 0);
+
+        android.widget.TextView preview = new android.widget.TextView(ctx);
+        preview.setText(previewOf(text, lineCount));
+        preview.setTextSize(13);
+        preview.setTypeface(android.graphics.Typeface.MONOSPACE);
+        preview.setTextColor(0xFFB8BEC9);
+        preview.setBackgroundColor(0x14FFFFFF);
+        preview.setPadding((int) dp(8), (int) dp(6), (int) dp(8), (int) dp(6));
+        box.addView(preview);
+
+        android.widget.TextView note = new android.widget.TextView(ctx);
+        note.setText("\n当前程序没开启括号粘贴，这 " + lineCount + " 行会分批当作输入，"
+                + "每个换行都相当于按一次回车。\n\n确定粘贴？");
+        note.setTextSize(13);
+        box.addView(note);
+
+        final android.widget.CheckBox mute = new android.widget.CheckBox(ctx);
+        mute.setText("以后不再提示（菜单 → 屏幕内容 可恢复）");
+        mute.setTextSize(12);
+        box.addView(mute);
+
+        new android.app.AlertDialog.Builder(ctx)
                 .setTitle("粘贴多行文本")
-                .setMessage("内容包含约 " + lineCount + " 行。每一行都会作为独立输入"
-                        + "\n立即发给终端（相当于逐行按回车）。\n\n确定粘贴？")
+                .setView(box)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("粘贴", new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
+                        if (mute.isChecked()) {
+                            ctx.getSharedPreferences("dualterm",
+                                    android.content.Context.MODE_PRIVATE)
+                                    .edit().putBoolean("paste_confirm", false).apply();
+                        }
                         doPaste(text);
                     }
                 })
                 .show();
+    }
+
+    /** 前 3 行、每行到 60 个字符的预览；被裁的地方用 … 标出来。 */
+    private static String previewOf(String text, int lineCount) {
+        String[] lines = text.split("\r", -1);
+        StringBuilder sb = new StringBuilder();
+        int shown = Math.min(3, lines.length);
+        for (int i = 0; i < shown; i++) {
+            String s = lines[i];
+            if (s.length() > 60) {
+                s = s.substring(0, 60) + "…";
+            }
+            sb.append(s);
+            if (i < shown - 1) {
+                sb.append('\n');
+            }
+        }
+        if (lineCount > shown) {
+            sb.append("\n…（还有 ").append(lineCount - shown).append(" 行）");
+        }
+        return sb.toString();
     }
 
     /**
@@ -849,6 +923,101 @@ public class TerminalView extends View {
             clearSelection();
         }
         invalidate();
+    }
+
+    /* -------------------- 搜索 -------------------- */
+
+    /**
+     * 在 scrollback + 当前屏里搜索并跳到第一处命中。返回命中数（0 = 没找到）。
+     *
+     * <p>命中用全局行号记住，所以「搜完继续输出」不会让高亮错位；只有历史被逐出
+     * 到命中行之外时那一处才会失效，{@link #jumpToHit()} 会跳过。
+     */
+    public int search(String needle, boolean caseSensitive) {
+        clearSearch();
+        TermSession s = session;
+        if (s == null || needle == null || needle.isEmpty()) {
+            return 0;
+        }
+        searchHits = s.getEmulator().search(needle, caseSensitive);
+        if (!searchHits.isEmpty()) {
+            searchIndex = 0;
+            jumpToHit();
+        }
+        invalidate();
+        return searchHits.size();
+    }
+
+    /** 上下切换命中（delta=+1/-1，循环）。返回当前是第几处（1 基；0 表示没有命中）。 */
+    public int searchStep(int delta) {
+        if (searchHits.isEmpty()) {
+            return 0;
+        }
+        int n = searchHits.size();
+        searchIndex = ((searchIndex + delta) % n + n) % n;
+        jumpToHit();
+        invalidate();
+        return searchIndex + 1;
+    }
+
+    public int searchCount() {
+        return searchHits.size();
+    }
+
+    public int searchPosition() {
+        return searchIndex + 1;
+    }
+
+    /** 清掉高亮与计数（关掉搜索面板时调）。 */
+    public void clearSearch() {
+        if (searchHits.isEmpty() && searchIndex < 0) {
+            return;
+        }
+        searchHits = new java.util.ArrayList<>();
+        searchIndex = -1;
+        invalidate();
+    }
+
+    /**
+     * 把当前命中滚到视口里（放在从上往下的 1/3 处，上下都留出上下文），
+     * 横向也跟到能看见命中列的位置。
+     */
+    private void jumpToHit() {
+        TermSession s = session;
+        if (s == null || searchIndex < 0 || searchIndex >= searchHits.size()) {
+            return;
+        }
+        TerminalEmulator em = s.getEmulator();
+        TerminalEmulator.Match m = searchHits.get(searchIndex);
+        // 命中行可能已经被 scrollback 逐出，往后找下一处（全失效就停在原地）
+        int evicted = em.getEvictedRows();
+        int sb = em.getScrollbackCount();
+        int guard = 0;
+        while (m.line < evicted && guard++ < searchHits.size()) {
+            searchIndex = (searchIndex + 1) % searchHits.size();
+            m = searchHits.get(searchIndex);
+        }
+        if (m.line < evicted) {
+            return;
+        }
+        int absInView = m.line - evicted;          // scrollback + 屏幕里的下标
+        int targetRow = Math.max(0, gridRows / 3);
+        scrollOffset = Math.max(0, Math.min(sb, sb + targetRow - absInView));
+        revealColumn(m.colStart);
+    }
+
+    /** 横向视口跟到某列可见（留两格上下文）。 */
+    private void revealColumn(int col) {
+        if (contentCols <= gridCols) {
+            xOffset = 0;
+            return;
+        }
+        if (col < xOffset) {
+            xOffset = Math.max(0, col - 2);
+        } else if (col >= xOffset + gridCols) {
+            xOffset = col - gridCols + 3;
+        }
+        clampXOffset();
     }
 
     /** 硬件键盘 Ctrl+Shift+V：从系统剪贴板粘贴（走 pasteText，带 bracketed paste）。 */
@@ -1982,6 +2151,26 @@ public class TerminalView extends View {
                         }
                     }
                 }
+                // 搜索命中：命中的行是稀疏的，逐行扫一遍命中表比建索引更省
+                // （命中数上限 2000，通常个位数）。当前命中用暖色，其余用冷色，
+                // 一眼能看出「这一处」和「还有多少处」
+                if (!searchHits.isEmpty()) {
+                    int global = topGlobal + row;
+                    for (int i = 0; i < searchHits.size(); i++) {
+                        TerminalEmulator.Match m = searchHits.get(i);
+                        if (m.line != global) {
+                            continue;
+                        }
+                        int to = Math.min(m.colEnd + 1, colX.length - 1);
+                        if (m.colStart >= to) {
+                            continue;
+                        }
+                        fillPaint.setColor(i == searchIndex ? 0x66FFB454 : 0x334A9EFF);
+                        rect.set(colX[m.colStart], padY + row * cellHeight,
+                                colX[to], padY + (row + 1) * cellHeight);
+                        canvas.drawRect(rect, fillPaint);
+                    }
+                }
             }
 
             viewportTopGlobal = topGlobal;
@@ -2085,6 +2274,33 @@ public class TerminalView extends View {
         if (scrollPillVisible) {
             drawScrollPill(canvas);
         }
+
+        if (!searchHits.isEmpty() && searchIndex >= 0) {
+            drawSearchBadge(canvas);
+        }
+    }
+
+    /**
+     * 右上角的「3/17」小标签：搜索后必须有一个「总共多少处、现在是第几处」的
+     * 锚点，否则高亮一片黄，用户不知道还要按几次「下一个」。
+     */
+    private void drawSearchBadge(Canvas canvas) {
+        String label = (searchIndex + 1) + "/" + searchHits.size();
+        uiPaint.setTextSize(sp(11));
+        uiPaint.setColor(0xFF101014);
+        float padH = dp(9);
+        float h = dp(22);
+        float w = uiPaint.measureText(label) + padH * 2;
+        float right = getWidth() - dp(10);
+        float left = right - w;
+        float top = dp(8);
+        fillPaint.setColor(0xE6FFB454);
+        rect.set(left, top, right, top + h);
+        float r = dp(11);
+        canvas.drawRoundRect(rect, r, r, fillPaint);
+        uiPaint.setTextAlign(Paint.Align.LEFT);
+        float baseline = top + h / 2 - (uiPaint.descent() + uiPaint.ascent()) / 2;
+        canvas.drawText(label, left + padH, baseline, uiPaint);
     }
 
     /**
