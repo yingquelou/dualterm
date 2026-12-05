@@ -1,19 +1,16 @@
 # 实现边界
 
-这个项目的竞争力来自「**极小、自持、无特权**」。凡是会破坏其中任何一项的功能，
-即便技术上做得到，也划到边界外——这不是事后总结，是每次提新功能时先对一遍的
-对照表。
-
-本文只写**规则**：什么性质的事不做、判断新需求的方法、以及不写在别处就会忘的
-硬约束。具体哪一项、什么条件下重开，在 [roadmap.md](roadmap.md)；某件事当初
-为什么那样定，在 [decisions/](decisions/README.md)。
+2026-12 的六轮评估——国内商店上架可行性、仓库元数据、GitHub Pages、实机截图、
+分发渠道、PRoot 替代方案——单独看各有结论，放在一起是同一条线：**这个项目的竞争力
+来自「极小、自持、无特权」，凡是会破坏其中任何一项的功能，即便技术上做得到，也划到
+边界外。** 本文把这条线写死，后续新需求先对照这里，再决定开不开工。
 
 ## 一、三条不可让渡的特质
 
 1. **极小**：单 APK 0.55MB，零第三方依赖，只用一个 200 行的 C 文件。体积不是省出来
    的副产品，是差异化本身——同一功能下比同类小一个数量级。
 2. **无特权**：不要求 root，也不承诺内核级隔离。PRoot 是唯一运行时，见
-   [decisions 第 24 节](decisions/2026-12.md)。
+   [roadmap 第二十四节](roadmap.md)。
 3. **自持**：GitHub Releases 是唯一事实源，签名私钥自持，文档单一事实源。任何渠道
    都只是它的分发副本，不产生第二份真相。
 
@@ -23,41 +20,25 @@
 
 | 领域 | 边界 | 依据 | 越界的代价 |
 |---|---|---|---|
-| 运行时 | 只有 PRoot；不引入第二套隔离，不自建用户态 | 通用内核没编用户命名空间、应用 seccomp 拦 `mount`/`chroot`、AVF 只给系统应用 | 换实现等于换产品，见 decisions 第 24 节 |
+| 运行时 | 只有 PRoot；不引入第二套隔离，不自建用户态 | 通用内核没编用户命名空间、应用 seccomp 拦 `mount`/`chroot`、AVF 只给系统应用 | 换实现等于换产品，见 roadmap 二十四 |
 | 体积 | APK 控制在 1MB 以内；不为便利引入 UI 库 | 0.55MB 是卖点 | 2026-11-28 那次 1.99MB 的教训 |
 | 依赖 | 新增依赖必须「被深度使用」，只取一两个类不算 | 三个库换两个控件不值 | 供应链、体积、许可三重成本 |
-| 渠道 | GitHub Releases + IzzyOnDroid；F-Droid 主库、Play、国内商店不做 | 见 [distribution.md](distribution.md) | 要进主库只能阉割功能（无容器 flavor）或长期自编 proot，两条都不值 |
+| 渠道 | GitHub Releases + IzzyOnDroid；F-Droid 需先改包；Play 与国内商店不做 | 见 [distribution.md](distribution.md) | 审核成本换功能阉割，且换不来用户 |
 | 许可 | MIT + 第三方声明；proot / talloc 单独列 | GPL/LGPL 的分发义务 | 合规风险，F-Droid 评审必查 |
 | 权限 | 只声明必需；容器、存储、联网都是用户主动行为 | Play/Accrescent 的否决点都在这 | 商店信任与上架资格 |
-| 数据 | 备份只做「变更层」；rootfs 不落外置存储 | FUSE 无可执行语义（proot loader 要 `mmap(PROT_EXEC)`）；全量 tar 与容器体量同阶 | 见 [decisions 第 26 节](decisions/2026-12.md) |
-| 配色 | 单一深色 + 对比度约束，不做主题切换 | 16 色槽是程序与终端之间的契约，换主题等于换解释 | 见 [decisions 第 27 节](decisions/2026-12.md) |
-| 文档 | README + docs 是唯一事实源，站点只做入口 | 见 [decisions 第 23 节](decisions/2026-12.md) | 双份维护、版本漂移 |
+| 文档 | README + docs 是唯一事实源，站点只做入口 | 见 roadmap 二十三 | 双份维护、版本漂移 |
 | 签名 | 正式包只走 Secrets；仓库内测试密钥仅本地 | 公开密钥不构成身份保证 | 更新链可被伪造 |
 
-## 三、工程硬约束
+## 三、边界之外：明确不做，以及什么条件下才翻案
 
-每个条目开工前先对一遍。这些不是偏好，是踩过的坑写成的规则。
-
-1. **第三方依赖的准入门槛是「深度使用」，不是「广泛使用」**：库本身要极广泛
-   使用且有官方维护（AndroidX / Material 这一档），**同时**本项目必须对它有大
-   面积需求——用它的控件体系、按它的设计规范组织界面，而不是只挑一两个类来
-   省事。判断标准：把库里除了用到的那几个类之外的全删掉，本项目是否受损？答案
-   为「不受损」就不该引。
-   现状：**零第三方依赖**（`dependencies` 块故意留空）。2026-11-28 曾引入
-   appcompat / recyclerview / material 做容器面板，当天即按本规则全部撤回：
-   appcompat 只用了 `ContextThemeWrapper` 一个类（Framework 有同名类）、
-   recyclerview 只服务一个十来条的列表、material 只用了两个按钮控件。
-   撤回前后 Release 分别是 1.9MB / 526KB，差的 1.4MB 全是为「局部取用」付的账。
-2. **`TerminalEmulator` 保持纯 Java**：桌面 EmuTest 是唯一的模拟器回归手段，
-   引入 Android 类型等于放弃回归。
-3. **APK 体积**：rootfs 已移出包（2026-11），零依赖后基线是 **541KB**
-   （554,104 字节，v3.12.0；撤依赖前一度到过 1.9MB，见上一条）。大头是三 ABI
-   各一份 proot（jniLibs，约 397KB）。往 assets/nativeLibrary 塞任何东西都先算 ×3；
-   图标是矢量（每个 300 字节级），别为省这点体积退回位图。
-4. **会话层是多 tab**：会话 id = 根进程 pid，`tabs`（LinkedHashMap）是唯一
-   会话表。动 `tabs` / `dropTabs` / `dropTab` / `SessionService` 前先读
-   [internals/terminal.md](internals/terminal.md#会话进程的回收) 的 HUP → 补杀 →
-   KILL 链；「切 tab 不杀会话」是不可回退的语义。
+| 事项 | 为什么不做 | 翻案条件 |
+|---|---|---|
+| Google Play 版（砍容器 + 改 SAF） | 下载执行代码、全盘存储申报两道硬墙；Play 在国内不可用 | Play 成为目标用户的主要来源 |
+| F-Droid 主库方案 B（构建期自编 proot） | waf 交叉编译按周计，还要跟上游补丁 | 进主库后出现持续的用户诉求 |
+| root 下的 chroot 快路径 | 打破「不做内核级隔离」的取向，多一套分支 | 出现真实的性能投诉 |
+| QEMU 插件（跑 x86 镜像） | 5–20× 减速，每架构 10MB+，与体积取向相反 | 有明确的 x86-only 镜像需求 |
+| 脏行跟踪 / 双缓冲 | 当前绘制占帧预算 6%~12%，收益上限很小 | 出现掉帧的实际证据 |
+| 国内商店 / 酷安上架 | 企业资质、APP 备案、软著 | 主体资质齐备 |
 
 ## 四、判断新需求的三问
 
@@ -67,8 +48,19 @@
 
 三个问题有一个答「是」，就先写进 [roadmap.md](roadmap.md)，而不是直接开工。
 
-## 五、边界之外不等于永远不做
+## 五、边界内的落地
 
-不做的事项都带触发条件，收在 [roadmap.md](roadmap.md) 的清单里；已经判死的
-（没有翻案条件的）在 [decisions 第 11 节](decisions/2026-11.md) 归档，防止旧题重议。
-两处都不在的，按第四节的三问现判。
+这一轮把边界落到文件上，不留口头约定：
+
+- `THIRD_PARTY_NOTICES.md`：proot / talloc / libandroid-shmem 的许可证、来源、改动点
+  与源码获取方式——GPL 分发义务，也是 F-Droid 评审会查的第一项。
+- `fastlane/metadata/android/{en-US,zh-CN}/`：标题、简介、长描述、`31200` 变更日志、
+  两张实机截图。IzzyOnDroid 与 F-Droid 都读这套结构，写一次两处用。
+- `docs/dev/building.md`：测试密钥「不得用于任何对外分发」写进发布一节。
+- `docs/dev/distribution.md`：渠道取舍与 F-Droid 两条路。
+
+## 六、还差的外部动作
+
+- 提 IzzyOnDroid（需要维护者账号，提交前把两条实机截图与 changelog 准备好——已就绪）；
+- F-Droid 方向二选一：先做无容器 flavor 探路，或等 Izzy 的反馈再定；
+- 推送与 Pages 启用属于仓库操作，不在本文件范围内。

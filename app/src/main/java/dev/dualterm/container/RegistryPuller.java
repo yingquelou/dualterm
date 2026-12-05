@@ -389,7 +389,7 @@ public final class RegistryPuller {
         }
         // 平台闸门：单架构镜像（tag 不是 manifest list）在 manifest 层看不出架构，
         // 查一次 config，别为了一个跑不起来的镜像白下几十 MB
-        JSONObject imageCfg = fetchImageConfig(registryBase, ref, manifest, token);
+        checkManifestPlatform(registryBase, ref, manifest, token);
 
         JSONArray layers = manifest.optJSONArray("layers");
         if (layers == null || layers.length() == 0) {
@@ -490,10 +490,6 @@ public final class RegistryPuller {
         }
 
         Containers.finalizeImage(ctx, ref.local, rootfs, progress);
-        if (imageCfg != null) {
-            // Entrypoint / Cmd 只在拉取时拿得到一次，落地存盘，「按镜像启动」才有依据
-            Containers.saveImageConfig(ctx, ref.local, ImageConfig.fromDockerJson(imageCfg));
-        }
         report(progress, "完成：" + ref.local);
         return ref.local;
     }
@@ -666,39 +662,35 @@ public final class RegistryPuller {
      *
      * <p>取不到就跳过——镜像站不一定允许匿名取 blob，校验不能变成新的失败点，
      * 落地后的 ELF 头校验仍在兜底。
-     *
-     * <p>顺手把这份 config 返回给调用方：它同时装着 Entrypoint / Cmd / WorkingDir /
-     * Env，正是「按镜像启动」要用的字段。再取一次要多一个网络往返，而这份 blob
-     * 本来就在手上。
      */
-    private static JSONObject fetchImageConfig(String registryBase, Ref ref, JSONObject manifest,
-                                               String token) throws IOException {
+    private static void checkManifestPlatform(String registryBase, Ref ref, JSONObject manifest,
+                                              String token) throws IOException {
         JSONObject cfg = manifest.optJSONObject("config");
         String digest = cfg == null ? "" : cfg.optString("digest", "");
         if (digest.isEmpty()) {
-            return null;
+            return;
         }
         String body;
         try {
             body = getForText(registryBase + ref.repo + "/blobs/" + digest, token, null)[0];
         } catch (StatusException e) {
             if (e.code != 401 || token != null) {
-                return null;
+                return;
             }
             try {
                 body = getForText(registryBase + ref.repo + "/blobs/" + digest,
                         resolveToken(e.wwwAuth, ref.repo, ref.host.isEmpty()), null)[0];
             } catch (IOException again) {
-                return null;
+                return;
             }
         } catch (IOException e) {
-            return null;
+            return;
         }
         JSONObject config;
         try {
             config = new JSONObject(body);
         } catch (org.json.JSONException e) {
-            return null;
+            return;
         }
         String variant = config.isNull("variant") ? "" : config.optString("variant", "");
         String problem = platformProblem(ContainerBootstrap.abi(),
@@ -707,7 +699,6 @@ public final class RegistryPuller {
             throw new IOException(problem + "\n该标签发布的就只有这个架构，换源或重试都不会变。"
                     + "可在电脑上 docker save 后「导入镜像」，或换一个多架构镜像");
         }
-        return config;
     }
 
     private static JSONObject layerAt(JSONArray layers, int i) throws IOException {

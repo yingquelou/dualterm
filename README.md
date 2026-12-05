@@ -45,9 +45,7 @@ powershell -ExecutionPolicy Bypass -File scripts\fetch-runtime.ps1   # Windows
 
 ## 文档
 
-分两层：**用户文档**（`docs/` 根目录，讲怎么用）与**开发文档**（`docs/dev/`，讲怎么实现、
-为什么这样选、以及还没做什么）。开发文档有自己的索引与写作规约：
-[docs/dev/README.md](docs/dev/README.md)。
+文档分两类：**用户文档**（docs/ 根目录，讲怎么用）与**开发者文档**（docs/dev/，讲怎么实现/构建/测试）。两者可互相引用，但内容不混排。
 
 **用户文档：**
 
@@ -57,14 +55,18 @@ powershell -ExecutionPolicy Bypass -File scripts\fetch-runtime.ps1   # Windows
 | [docs/containers.md](docs/containers.md) | 容器与镜像模型、管理命令、端口直通、会话保活、Docker 后端取舍 |
 | [docs/limitations.md](docs/limitations.md) | 已知限制 |
 
-**开发文档，最常翻的几份：**
+**开发者文档（docs/dev/）：**
 
-- **实现**：[docs/dev/internals/](docs/dev/internals/README.md) —— 工程结构，以及终端、输入、
-  容器、界面、调试五个子系统各一份；
-- **取舍**：[docs/dev/decisions/](docs/dev/decisions/README.md) —— 每项决策的依据与被否掉的方案；
-- **还没做的**：[docs/dev/roadmap.md](docs/dev/roadmap.md)；**什么不做**：[docs/dev/scope.md](docs/dev/scope.md)；
-- **验证与测试**：[docs/dev/testing.md](docs/dev/testing.md)、[docs/dev/verification/](docs/dev/verification/README.md)；
-- **构建与发布**：[docs/dev/building.md](docs/dev/building.md)。
+| 文档 | 内容 |
+|---|---|
+| [docs/dev/internals.md](docs/dev/internals.md) | 工程结构、PTY 与仿真器实现、xterm 对齐记录、容器启动前提、远程调试入口 |
+| [docs/dev/building.md](docs/dev/building.md) | 构建环境、七套桌面回归、发布流水线与签名 |
+| [docs/dev/distribution.md](docs/dev/distribution.md) | 分发渠道评估：F-Droid、IzzyOnDroid、Google Play 及其它渠道的取舍 |
+| [docs/dev/scope.md](docs/dev/scope.md) | 实现边界：三条不可让渡特质、边界外的清单与翻案条件 |
+| [docs/dev/roadmap.md](docs/dev/roadmap.md) | 后续开发的取舍评估：候选功能的边界、成本与不做/缓做的理由 |
+| [docs/dev/verification.md](docs/dev/verification.md) | 实机验证记录 |
+| [docs/dev/pull-registry.md](docs/dev/pull-registry.md) | docker pull 泛化与镜像源设计定稿 |
+| [docs/dev/manual-test.md](docs/dev/manual-test.md) | 手动测试清单（桌面回归之外的真机交互项） |
 
 ## 设计取向
 

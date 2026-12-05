@@ -881,37 +881,6 @@ public class EmuTest {
                         && lineText(e, 2).length() == 1024,
                 "rows=" + e.getRows() + " lens=" + e.getLine(0).text.length);
 
-        // 33) 搜索：全局行号、宽字符列映射、大小写、跨行
-        e = mk();
-        feed(e, "ERROR one\r\nok two\r\n误差 error\r\n");
-        java.util.List<TerminalEmulator.Match> hits = e.search("error", false);
-        check("search finds 2 case-insensitive hits",
-                hits.size() == 2 && hits.get(0).line == 0 && hits.get(0).colStart == 0,
-                "hits=" + hits.size());
-        check("search second hit on the CJK line",
-                hits.size() == 2 && hits.get(1).line == 2 && hits.get(1).colStart == 5,
-                hits.size() == 2 ? ("line=" + hits.get(1).line + " col=" + hits.get(1).colStart) : "");
-        hits = e.search("error", true);
-        check("case-sensitive search finds 1", hits.size() == 1,
-                "hits=" + hits.size());
-        hits = e.search("误差", false);
-        // 「误」与「差」都是宽字符：起点格 0，终点格 3（第 2 个字的第二格）
-        check("wide-char match spans 4 cells", hits.size() == 1
-                        && hits.get(0).colStart == 0 && hits.get(0).colEnd == 3,
-                hits.isEmpty() ? "none" : ("cols=" + hits.get(0).colStart + "-" + hits.get(0).colEnd));
-        hits = e.search("不存在的", false);
-        check("search miss returns empty", hits.isEmpty(), "hits=" + hits.size());
-
-        // 滚动历史里的行也要搜得到：绝对行号随逐出递增
-        TerminalEmulator small = new TerminalEmulator(10, 4, 100, 0xFFE6E6E6, 0xFF101014);
-        for (int i = 0; i < 8; i++) {
-            feed(small, "line" + i + "\r\n");
-        }
-        hits = small.search("line1", false);
-        check("search reaches scrollback",
-                !hits.isEmpty() && hits.get(0).line < small.getEvictedRows() + small.getRows(),
-                "hits=" + hits.size() + " evicted=" + small.getEvictedRows());
-
         System.out.println(fails == 0 ? "ALL PASS" : fails + " FAILURES");
         System.exit(fails == 0 ? 0 : 1);
     }

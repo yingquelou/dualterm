@@ -1,14 +1,14 @@
 # 分发渠道评估
 
-截至 2026-12。回答两个问题：**为什么进不了 F-Droid 主库**（以及为什么不再为它改包），**除 GitHub Releases 之外还有哪些渠道值得投**。
+截至 2026-12。回答两个问题：**能不能进 F-Droid 主库**，以及**除 GitHub Releases 之外还有哪些渠道值得投**。
 
-结论按渠道价值排序：
+结论按投入产出排序：
 
 | 渠道 | 结论 | 主要卡点 | 备注 |
 |---|---|---|---|
 | GitHub Releases（现状） | 主渠道 | 无 | 全量包、签名自持、可回滚 |
-| IzzyOnDroid | **待提交** | 无（素材已就绪，需维护者账号发一次 issue） | 直接分发开发者签名 APK，几天内可上 |
-| F-Droid 主库 | **不做** | jniLibs 里 4 个预编译 `.so`；绕开的两条路一条阉割、一条周级维护 | 违背「不阉割」「不背长期成本」两条底线，见下 |
+| IzzyOnDroid | **建议立刻做** | 缺 fastlane 元数据 | 直接分发开发者签名 APK，几天内可上 |
+| F-Droid 主库 | **条件可行** | jniLibs 里 4 个预编译 `.so` | 两条路，见下 |
 | Google Play | 不做 | 下载执行代码 + 全盘存储权限申报 | targetSdk 已达标，卡在政策 |
 | Accrescent | 排除 | 明令禁止 root 功能 | 且开发者白名单未开放 |
 | 国内商店（小米/OPPO/vivo/应用宝/华为） | 不做 | 个人主体 + APP 备案 | 上一轮结论不变 |
@@ -18,8 +18,6 @@
 | Obtainium / F-Droid 国内镜像 | 无需上架 | 无 | 加一行 README 说明即可受益 |
 
 ## 一、F-Droid 主库
-
-**结论：不投。** 政策层面唯一的硬门槛是预编译的 proot（见下），而绕过它的两条路分别踩到本项目的两条底线——方案 A 要砍掉容器模式，是功能阉割；方案 B 要长期自维护交叉编译链与上游补丁，是高昂的后期成本。两条都不符合「要不要做的判据」，因此主库不进，也不必再留一个「探路 flavor」。政策与两条路的论证保留在此，供日后上游政策变化时复核。
 
 ### 逐条对照收录政策
 
@@ -31,7 +29,7 @@
 | 二进制依赖须由源码构建 | `jniLibs` 的 proot / loader / talloc / shmem 来自 Termux `.deb` | **不通过** |
 | 不得未经显式同意下载可执行文件 | 容器镜像是用户主动 `docker pull` 触发 | 通过（需在应用内与描述里写明） |
 | 独立包名、仓库可公开访问 | `dev.dualterm`，GitHub 公开 | 通过 |
-| Fastlane 元数据 | en-US + zh-CN 两套（图标、截图、changelog 齐） | 通过 |
+| Fastlane 元数据 | 缺 | 待补 |
 | 版本 tag 与 versionCode 对应 | `v3.12.0` / `31200` | 通过 |
 
 NDK 版本钉死不是障碍：F-Droid buildserver 会按 `ndkVersion` 现场装包，构建日志里已有 `28.2.13676358` 的安装记录。`compileSdk 36` 也在其构建工具覆盖范围内，属于"跑一次才知道"的小风险，不是政策门槛。
@@ -40,17 +38,20 @@ NDK 版本钉死不是障碍：F-Droid buildserver 会按 `ndkVersion` 现场装
 
 F-Droid 只允许少数几种预编译二进制（Debian main、可信 Maven 仓库、Android SDK/NDK、PyPI wheels 等），Termux 的 `.deb` 不在其列。也就是说，**只要 APK 里带着不是自己编译的 `libproot.so`，主库就不会收**。
 
-想改也不能靠"运行时下载"绕过：`targetSdk 36` 下应用私有目录是 `noexec`，`nativeLibraryDir` 只读，运行期拿到的 proot 没有可执行位——这正是当初把 proot 塞进 `jniLibs` 的原因（见 `internals/container.md`）。所以只剩两条路。
+想改也不能靠"运行时下载"绕过：`targetSdk 36` 下应用私有目录是 `noexec`，`nativeLibraryDir` 只读，运行期拿到的 proot 没有可执行位——这正是当初把 proot 塞进 `jniLibs` 的原因（见 `internals.md`）。所以只剩两条路。
 
-**方案 A：出一个无容器的 F-Droid flavor（不采纳）**
+**方案 A：出一个无容器的 F-Droid flavor（推荐先走这条）**
 
-- 做法：构建变体只保留本地 Shell，`jniLibs` 为空；缺 proot 时现有代码已经会给出清晰提示。
-- 不采纳的理由：F-Droid 用户拿到的是"半个产品"，与 GitHub 包的功能集不一致——这正是「需要阉割项目才允许采纳的渠道不采纳」这一条要排除的情形。同一份源码、两个功能集，文档与支持成本也会跟着翻倍。
+- 构建变体只保留本地 Shell + Docker/PRoot 之外的界面，`jniLibs` 为空；缺 proot 时现有代码已经会给出清晰提示。
+- 成本：一个 flavor + 菜单里容器入口按构建开关隐藏 + 一段说明；代码改动很小。
+- 代价：F-Droid 用户拿到的是"半个产品"，与 GitHub 包的功能集不一致，文档要分别写。
+- 收益：能最快进入主库，顺带吃到国内镜像（TUNA / USTC / BFSU / NJU / SJTU / ISCAS 等），国内用户下载不再靠梯子。
 
-**方案 B：构建期从源码编译 proot（不采纳）**
+**方案 B：构建期从源码编译 proot**
 
-- 做法：vendored 源码（proot GPL-2.0、talloc LGPL、libandroid-shmem MIT）或 submodule，在 F-Droid 的 `prebuild` 里交叉编译出四个 `.so`。
-- 不采纳的理由：talloc 走 Samba 的 waf、proot 需要 Termux 补丁、还要保证 16KB 页对齐与可复现；按周计的初始投入，且每次升级 Gradle/NDK/上游补丁都要重走一遍，属于「极其高昂的后期维护成本」。
+- vendored 源码（proot GPL-2.0、talloc LGPL、libandroid-shmem MIT）或 submodule，在 F-Droid 的 `prebuild` 里交叉编译出四个 `.so`。
+- 成本高：talloc 走 Samba 的 waf、proot 需要 Termux 补丁、还要保证 16KB 页对齐与可复现；按周计，且要长期跟着上游补丁走。
+- 收益：单一产品线，所有渠道同一份 APK、同一套功能。
 
 ### 进库之后的两件事
 
@@ -66,7 +67,7 @@ F-Droid 只允许少数几种预编译二进制（Debian main、可信 Maven 仓
 - 更新链路零成本：`release.yml` 现有的 `dualterm-<版本>.apk` + `SHA256SUMS` 命名正好被它识别。
 - 与 GitHub 包同签名，用户可以在两个来源之间无缝升级，这是它比 F-Droid 主库更省事的地方。
 
-要准备的东西已全部就绪：fastlane 元数据（见第四节）、`THIRD_PARTY_NOTICES.md`；申请时附一句"容器模式会在用户主动操作下下载镜像"的说明即可。
+要准备的东西只有 fastlane 元数据（见第四节）和一句"容器模式会在用户主动操作下下载镜像"的说明。
 
 ## 三、其它渠道
 
@@ -89,7 +90,7 @@ F-Droid 只允许少数几种预编译二进制（Debian main、可信 Maven 仓
 
 **三星 / 亚马逊：不做。** 受众与地域都不匹配，个人卖家还有额外限制。
 
-**Obtainium / F-Droid 国内镜像：不需要上架。** Obtainium 用户把仓库 URL 加进去就能跟随 Releases 自动更新，README 里加一行"支持 Obtainium"即可；F-Droid 国内镜像随主库一起不再相关。
+**Obtainium / F-Droid 国内镜像：不需要上架。** Obtainium 用户把仓库 URL 加进去就能跟随 Releases 自动更新，README 里加一行"支持 Obtainium"即可；F-Droid 镜像则是在进入主库后自动受益。
 
 ## 四、与渠道无关、但分发前该补的三件事
 
@@ -99,7 +100,7 @@ F-Droid 只允许少数几种预编译二进制（Debian main、可信 Maven 仓
 
 ## 五、建议路线
 
-1. 补 fastlane 元数据 + `THIRD_PARTY_NOTICES.md` + README 分发说明（已完成）；
-2. 提 IzzyOnDroid（一个 issue，附上"预编译 proot 的来源与许可"说明）；
-3. F-Droid 主库不做：方案 A 是阉割，方案 B 是周级维护，两条都不符合判据；只有上游政策给预编译二进制留出正式通道时才重新评估；
+1. 补 fastlane 元数据 + `THIRD_PARTY_NOTICES.md` + README 分发说明；
+2. 提 IzzyOnDroid（一个 issue/MR，附上"预编译 proot 的来源与许可"说明）；
+3. 看 Izzy 的反馈再决定 F-Droid 方向：先做方案 A（无容器 flavor）探路，方案 B 视是否有真实的 F-Droid 用户诉求再启动；
 4. Play、Accrescent、国内商店不做；酷安只做曝光。

@@ -4,7 +4,7 @@
 
 APK 里包含下面几个预编译二进制，放在 `jniLibs/<abi>/`，安装后落在应用的
 `nativeLibraryDir`（Android 10+ 只有这里允许 `exec`，见
-[docs/dev/internals/README.md](docs/dev/internals/README.md)）。它们不是本工程编译的，按各自的
+[docs/dev/internals.md](docs/dev/internals.md)）。它们不是本工程编译的，按各自的
 许可证分发。
 
 | 组件 | 文件 | 用途 | 许可证 | 上游 |
@@ -28,7 +28,7 @@ APK 里包含下面几个预编译二进制，放在 `jniLibs/<abi>/`，安装�
 只有一处，且是等价改写：AGP 只打包匹配 `lib*.so` 的文件，`libtalloc.so.2` 会被静默
 丢弃，所以脚本把 PRoot 的 `DT_NEEDED` 字符串原位改写成 `libtalloc2.so`（更短，NUL
 补齐），并把库文件改名。改动与原因记录在
-[docs/dev/internals/README.md](docs/dev/internals/README.md)。
+[docs/dev/internals.md](docs/dev/internals.md)。
 
 改写由 `scripts/fetch-runtime.sh` 完成，脚本本身以 MIT 公开，可复现。
 

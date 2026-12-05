@@ -123,7 +123,6 @@ public final class ImageImporter {
 
             List<File> layers = new ArrayList<>();
             String ref;
-            ImageConfig imgCfg = ImageConfig.EMPTY;
             if (dockerSave) {
                 File manifest = new File(temp, "manifest.json");
                 JSONObject first = firstManifestObject(manifest);
@@ -134,11 +133,9 @@ public final class ImageImporter {
                 for (int i = 0; i < arr.length(); i++) {
                     layers.add(resolveInside(temp, arr.optString(i)));
                 }
-                imgCfg = dockerSaveConfig(temp, first);
                 ref = pickRef(ctx, refHint, repoTags(first));
             } else {
                 layers.addAll(ociLayers(temp));
-                imgCfg = ociConfig(temp);
                 ref = pickRef(ctx, refHint, ociRefName(temp));
             }
             if (layers.isEmpty()) {
@@ -172,8 +169,6 @@ public final class ImageImporter {
             }
 
             String note = finish(ctx, ref, rootfs, progress);
-            // 启动字段要在镜像注册之后写：imageDir 那时才稳定
-            Containers.saveImageConfig(ctx, ref, imgCfg);
             return new Result(ref, layers.size(),
                     dockerSave ? "docker save（manifest.json 层叠）" : "OCI 布局（containerd/podman）", note);
         } finally {
@@ -284,57 +279,6 @@ public final class ImageImporter {
             throw new IOException("归档里有非法路径：" + relative);
         }
         return f;
-    }
-
-    /* -------------------- 启动字段（Entrypoint / Cmd / WorkingDir / Env） -------------------- */
-
-    /**
-     * 取镜像的 config，只为了 Entrypoint / Cmd 这几个字段。
-     *
-     * <p>取不到一律吞掉：这是「能不能按镜像自带命令启动」的可选信息，
-     * 归档不完整或第三方工具少写了 Config 字段，不该让整个导入失败。
-     */
-    private static ImageConfig dockerSaveConfig(File temp, JSONObject manifest) {
-        try {
-            String rel = manifest.optString("Config", "");
-            if (rel.isEmpty()) {
-                return ImageConfig.EMPTY;
-            }
-            File f = resolveInside(temp, rel);
-            if (!f.isFile()) {
-                return ImageConfig.EMPTY;
-            }
-            return ImageConfig.fromDockerJson(
-                    new JSONObject(new String(Files.readAllBytes(f.toPath()), "UTF-8")));
-        } catch (Exception e) {
-            return ImageConfig.EMPTY;
-        }
-    }
-
-    private static ImageConfig ociConfig(File temp) {
-        try {
-            JSONObject root = new JSONObject(
-                    new String(Files.readAllBytes(new File(temp, "index.json").toPath()), "UTF-8"));
-            JSONArray manifests = root.optJSONArray("manifests");
-            if (manifests == null || manifests.length() == 0) {
-                return ImageConfig.EMPTY;
-            }
-            File manifestBlob = blobFile(temp, manifests.getJSONObject(0).optString("digest"));
-            JSONObject manifest = new JSONObject(
-                    new String(Files.readAllBytes(manifestBlob.toPath()), "UTF-8"));
-            JSONObject cfgDesc = manifest.optJSONObject("config");
-            if (cfgDesc == null) {
-                return ImageConfig.EMPTY;
-            }
-            File blob = blobFile(temp, cfgDesc.optString("digest"));
-            if (!blob.isFile()) {
-                return ImageConfig.EMPTY;
-            }
-            return ImageConfig.fromDockerJson(
-                    new JSONObject(new String(Files.readAllBytes(blob.toPath()), "UTF-8")));
-        } catch (Exception e) {
-            return ImageConfig.EMPTY;
-        }
     }
 
     /* -------------------- 收尾 -------------------- */

@@ -116,7 +116,6 @@ public final class ContainerDetail {
         add("状态", item.isRunning() ? "运行中" : "已停止");
         add("来源镜像", item.image);
         add("创建时间", TIME.format(time(item.createdAt)));
-        final TextView startValue = add("启动方式", Containers.startConfig(activity, item.name).describe());
         final TextView sizeValue = add("rootfs 占用", "计算中…");
         add("存储路径", rootfs.getAbsolutePath());
         add("注意", "删除容器会连同 rootfs 一起删掉，容器里装的软件与写的文件都不保留；"
@@ -128,13 +127,6 @@ public final class ContainerDetail {
             activity.runOnUiThread(() -> sizeValue.setText(Containers.humanSize(bytes)));
         });
 
-        button("启动配置…", false, v -> StartConfigDialog.show(activity, item, new Runnable() {
-            @Override
-            public void run() {
-                // 保存后不重开属性页，直接把这一行改掉：用户刚设的值就地可见
-                startValue.setText(Containers.startConfig(activity, item.name).describe());
-            }
-        }));
         if (item.isRunning()) {
             button("切换", false, v -> {
                 dismiss();

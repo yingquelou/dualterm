@@ -139,34 +139,19 @@ public final class ProotRuntime extends ContainerRuntime {
             }
         }
 
-        // 环境变量、工作目录、要执行的命令：交给 LaunchCommand 统一排优先级。
-        // 容器里 date 恒为 UTC 就是因为这里以前只注入了 LANG 没注入 TZ。
-        String tz = Tz.forContainer(rootfs, java.util.TimeZone.getDefault(),
-                System.currentTimeMillis());
-        String[] baseEnv = {
-                "HOME=/root",
-                "SHELL=" + loginShell,
-                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                "TERM=xterm-256color",
-                "COLORTERM=truecolor",
-                "LANG=C.UTF-8",
-                "TZ=" + tz,
-                "DUALTERM_CONTAINER=" + containerName,
-        };
-        StartConfig startConfig = Containers.startConfig(ctx, containerName);
-        ImageConfig imageConfig = Containers.imageConfig(ctx, item.image);
-        LaunchCommand.Plan plan = LaunchCommand.build(baseEnv, startConfig, imageConfig, loginShell);
-
         args.add("-w");
-        args.add(plan.workdir);
+        args.add("/root");
         args.add("/usr/bin/env");
         args.add("-i");
-        for (String e : plan.env) {
-            args.add(e);
-        }
-        for (String c : plan.command) {
-            args.add(c);
-        }
+        args.add("HOME=/root");
+        args.add("SHELL=" + loginShell);
+        args.add("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
+        args.add("TERM=xterm-256color");
+        args.add("COLORTERM=truecolor");
+        args.add("LANG=C.UTF-8");
+        args.add("DUALTERM_CONTAINER=" + containerName);
+        args.add(loginShell);
+        args.add("-l");
 
         return new LaunchSpec("容器 · " + containerName, args.toArray(new String[0]),
                 env(home, tmp), home.getAbsolutePath());
