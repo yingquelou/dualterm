@@ -277,13 +277,34 @@ public class CfgTest {
                 back.get(0).describe());
         eq("本地条目的显示", "本地 Shell · Root Shell", back.get(2).describe());
 
-        ok("有容器改动", PendingRestart.affectsContainers(back));
-        ok("有本地改动", PendingRestart.affectsLocal(back));
+        ok("有的能现在应用", PendingRestart.appliesNow(back.get(0), true, "web"));
         ok("只影响 web", back.get(1).touches("web"));
         ok("不影响 db", !back.get(1).touches("db"));
         ok("全局条目影响任意容器", back.get(0).touches("whatever"));
         ok("空串解析为空", PendingRestart.decode("").isEmpty());
         ok("null 解析为空", PendingRestart.decode(null).isEmpty());
+
+        // 「应用并重启」只吃了当前模式看得见的那几条：容器模式只算活动容器与全局，
+        // 本地模式只算本地 Shell。算错的表现是别的容器被无声重启（会话直接没了）。
+        ok("容器模式吃自己的", PendingRestart.appliesNow(back.get(1), true, "web"));
+        ok("容器模式吃全局", PendingRestart.appliesNow(back.get(0), true, "web"));
+        ok("容器模式不吃本地", !PendingRestart.appliesNow(back.get(2), true, "web"));
+        ok("容器模式不吃别人的容器", !PendingRestart.appliesNow(back.get(1), true, "db"));
+        ok("容器模式无活动容器时只吃全局",
+                !PendingRestart.appliesNow(back.get(1), true, null));
+        ok("本地模式吃本地", PendingRestart.appliesNow(back.get(2), false, "web"));
+        ok("本地模式不吃容器", !PendingRestart.appliesNow(back.get(1), false, "web"));
+        ok("本地模式不吃全局", !PendingRestart.appliesNow(back.get(0), false, "web"));
+
+        // 新会话读的是当前配置：属于它的条目当场销账，别人的留着
+        List<PendingRestart.Entry> left =
+                PendingRestart.dropScope(back, PendingRestart.scopeOf("web"));
+        eq("销掉自己这一条", 2, left.size());
+        ok("全局条目留着（别的容器还在用旧配置）",
+                PendingRestart.SCOPE_ALL.equals(left.get(0).scope));
+        ok("本地条目留着", PendingRestart.SCOPE_LOCAL.equals(left.get(1).scope));
+        eq("本地会话销本地条目", 2,
+                PendingRestart.dropScope(back, PendingRestart.SCOPE_LOCAL).size());
     }
 
     /* -------------------- 断言 -------------------- */

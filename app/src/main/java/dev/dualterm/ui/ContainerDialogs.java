@@ -113,6 +113,18 @@ public final class ContainerDialogs {
         this.host = host;
     }
 
+    /**
+     * 容器运行状态变了（起来或退出）：列表正开着就重建一次。
+     *
+     * <p>在属性页点「启动并切换」时，列表是压在下面的另一个窗口——它不会因为上面
+     * 关掉就重新读一次数据，于是明明在跑的容器一直挂着「已停止」。
+     */
+    public void reloadContainerSheet() {
+        if (sheet != null) {
+            sheet.reloadIfShowing();
+        }
+    }
+
     /* -------------------- 绑定目录（volumes） -------------------- */
 
     /** 全局绑定目录（菜单入口）。 */
@@ -134,7 +146,11 @@ public final class ContainerDialogs {
         showVolumesDialog(container, null);
     }
 
-    public void showVolumesDialog(final String container, final Runnable onClosed) {
+    /**
+     * @param onChanged 任意一次增删后回调（对话框可能还开着）；用来让属性页那一行
+     *                  立刻反映条数，而不是等对话框关掉
+     */
+    public void showVolumesDialog(final String container, final Runnable onChanged) {
         final Context ctx = host.context();
         final boolean scoped = container != null && !container.isEmpty();
         final List<String[]> own = Volumes.list(ctx, container);
@@ -168,7 +184,7 @@ public final class ContainerDialogs {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
                     if (which < own.size()) {
-                        confirmRemoveVolume(container, own, which);
+                        confirmRemoveVolume(container, own, which, onChanged);
                     } else {
                         host.toast("全局绑定在菜单 → 容器 → 绑定目录里改");
                     }
@@ -180,7 +196,7 @@ public final class ContainerDialogs {
                 new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
-                        showAddVolumeDialog(container);
+                        showAddVolumeDialog(container, onChanged);
                     }
                 });
         if (!own.isEmpty()) {
@@ -190,19 +206,22 @@ public final class ContainerDialogs {
                         public void onClick(DialogInterface dialog, int which) {
                             Volumes.clear(host.context(), container);
                             markVolumesPending(container);
-                            host.toast(scoped ? "已清除该容器的专属绑定" : "已清除全部绑定");
+                            host.toast(scoped ? "已清除该容器的专属绑定，登记为待应用"
+                                    : "已清除全部绑定，登记为待应用");
+                            if (onChanged != null) {
+                                onChanged.run();
+                            }
                         }
                     });
         }
         builder.setNegativeButton("关闭", null);
         android.app.AlertDialog dialog = builder.show();
-        if (onClosed != null) {
-            // 增删都发生在对话框里，属性页那一行要等它关掉再刷新——
-            // 否则用户看到「是不是没保存成功」
+        if (onChanged != null) {
+            // 再挂一次 dismiss：增删已经就地刷新过了，这里兜「对话框关掉时状态有变」的情况
             dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
                 @Override
                 public void onDismiss(DialogInterface d) {
-                    onClosed.run();
+                    onChanged.run();
                 }
             });
         }
@@ -218,7 +237,7 @@ public final class ContainerDialogs {
     }
 
     private void confirmRemoveVolume(final String container, final List<String[]> items,
-                                     final int index) {
+                                     final int index, final Runnable onChanged) {
         new AlertDialog.Builder(host.context())
                 .setTitle("删除绑定")
                 .setMessage(Volumes.label(items.get(index)) + "\n\n只删除配置，不会动宿主目录里的文件。")
@@ -228,13 +247,16 @@ public final class ContainerDialogs {
                     public void onClick(DialogInterface dialog, int which) {
                         Volumes.removeAt(host.context(), container, index);
                         markVolumesPending(container);
-                        host.toast("已删除（下次启动容器生效）");
+                        host.toast("已删除，登记为待应用");
+                        if (onChanged != null) {
+                            onChanged.run();
+                        }
                     }
                 })
                 .show();
     }
 
-    private void showAddVolumeDialog(final String container) {
+    private void showAddVolumeDialog(final String container, final Runnable onChanged) {
         final Context ctx = host.context();
         final boolean scoped = container != null && !container.isEmpty();
         float density = ctx.getResources().getDisplayMetrics().density;
@@ -313,7 +335,10 @@ public final class ContainerDialogs {
                         }
                         Volumes.add(host.context(), container, hostPath, guestPath);
                         markVolumesPending(container);
-                        host.toast("已添加（下次启动容器生效；状态行会显示待应用项）");
+                        host.toast("已添加，登记为待应用（状态行会显示条数）");
+                        if (onChanged != null) {
+                            onChanged.run();
+                        }
                     }
                 })
                 .show();

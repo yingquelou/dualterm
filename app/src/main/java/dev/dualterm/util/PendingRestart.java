@@ -130,10 +130,48 @@ public final class PendingRestart {
         return out;
     }
 
+    /** 去掉某个范围的条目（不动别的）。返回新的列表，不改入参。 */
+    public static List<Entry> dropScope(List<Entry> entries, String scope) {
+        List<Entry> out = new ArrayList<>();
+        for (Entry e : entries) {
+            if (!e.scope.equals(scope)) {
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 某个会话刚启动：它读的是当前配置，落在它身上的待应用条目就此销账。
+     *
+     * @param container 为空 = 本地 Shell；否则是该容器名
+     *
+     * <p>只销自己这一条线：`container:*`（全局改动）不销——别的容器还在用旧配置，
+     * 得等它自己重启或用户点「已手动重启过」。
+     */
+    public static void settle(Context ctx, String container) {
+        String scope = (container == null || container.isEmpty()) ? SCOPE_LOCAL : scopeOf(container);
+        List<Entry> before = list(ctx);
+        List<Entry> after = dropScope(before, scope);
+        if (after.size() != before.size()) {
+            set(ctx, after);
+        }
+    }
+
     /* -------------------- 读写 -------------------- */
 
     private static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+    }
+
+    /** 整体覆盖：应用掉一部分改动后，把剩下的写回去。 */
+    public static void set(Context ctx, List<Entry> entries) {
+        String raw = encode(entries);
+        if (raw.isEmpty()) {
+            prefs(ctx).edit().remove(KEY).apply();
+        } else {
+            prefs(ctx).edit().putString(KEY, raw).apply();
+        }
     }
 
     public static void mark(Context ctx, String scope, String label) {
@@ -153,23 +191,22 @@ public final class PendingRestart {
         prefs(ctx).edit().remove(KEY).apply();
     }
 
-    /** 有改动落在容器上（含「所有容器」）时为 true。 */
-    public static boolean affectsContainers(List<Entry> entries) {
-        for (Entry e : entries) {
-            if (e.scope.startsWith("container")) {
-                return true;
-            }
+    /**
+     * 当前这一屏能不能应用这条改动。
+     *
+     * <p>「应用并重启」只重启看得见的会话：容器模式下是当前活动容器，本地模式下是
+     * 本地 Shell。别的容器的会话此刻不在眼前，重启它等于暗杀用户可能在用的 tab；
+     * 本地改动在容器模式下重启容器也不会让它生效。所以这类条目留作待应用，等用户
+     * 切过去再应用——状态行一直显示「待应用 N」，就不会悄悄丢掉。
+     *
+     * @param containerMode 当前是不是容器模式
+     * @param activeContainer 容器模式下的活动容器名（其它模式下可为 null）
+     */
+    public static boolean appliesNow(Entry e, boolean containerMode, String activeContainer) {
+        if (containerMode) {
+            return SCOPE_ALL.equals(e.scope)
+                    || (activeContainer != null && e.scope.equals(scopeOf(activeContainer)));
         }
-        return false;
-    }
-
-    /** 有改动落在本地 Shell 上时为 true。 */
-    public static boolean affectsLocal(List<Entry> entries) {
-        for (Entry e : entries) {
-            if (SCOPE_LOCAL.equals(e.scope)) {
-                return true;
-            }
-        }
-        return false;
+        return SCOPE_LOCAL.equals(e.scope);
     }
 }

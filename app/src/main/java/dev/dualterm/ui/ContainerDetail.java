@@ -54,7 +54,7 @@ public final class ContainerDetail {
         /**
          * 打开这个容器的专属绑定目录编辑器。
          *
-         * @param onClosed 对话框关闭后回调：属性页那一行要跟着刷新（增删都在这里发生）
+         * @param onClosed 每次增删后回调（对话框可能还开着）：属性页那一行要立刻跟着变
          */
         void volumes(Containers.Item item, Runnable onClosed);
 

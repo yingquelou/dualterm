@@ -664,6 +664,7 @@ public class MainActivity extends Activity
                             Containers.setActive(MainActivity.this, containerName);
                             startSession(MODE_CONTAINER, containerName, spec);
                             Containers.setRunning(containerName, true);
+                            containerDialogs.reloadContainerSheet();
                             updateStatus(null);
                         }
                     });
@@ -726,6 +727,10 @@ public class MainActivity extends Activity
         tabs.put(String.valueOf(session.getPid()), tab);
         attachTab(tab);
         updateKeepAlive();
+        // 这个会话是照着当前配置启动的，落在它身上的「待应用」到此为止——
+        // 不销账的话，用户切到一个原本就在跑的容器后仍会看到假的「待应用 N」。
+        PendingRestart.settle(this, container);
+        updateStatus(null);
         // 接了物理键盘（蓝牙/USB）就别强弹软键盘：横屏时软键盘能吃掉大半个屏幕，
         // 终端会被压到只剩两三行，而且软键盘窗口是 secure 的，连截图都会被系统拦掉。
         if (!hasHardKeyboard()) {
@@ -798,6 +803,7 @@ public class MainActivity extends Activity
             }
         }
         Containers.setRunning(containerName, false);
+        containerDialogs.reloadContainerSheet();
     }
 
     /**
@@ -2854,7 +2860,8 @@ public class MainActivity extends Activity
         for (PendingRestart.Entry e : entries) {
             sb.append("· ").append(e.describe()).append('\n');
         }
-        sb.append("\n应用会重启受影响的会话，里面正在跑的命令会被结束。");
+        sb.append("\n应用只重启当前模式的会话（里面正在跑的命令会被结束）；"
+                + "属于其它容器的改动会留着，切过去之后再应用。");
         new AlertDialog.Builder(this)
                 .setTitle("应用变更（" + entries.size() + " 项）")
                 .setMessage(sb.toString())
@@ -2870,17 +2877,32 @@ public class MainActivity extends Activity
                 .setPositiveButton("应用并重启", new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
-                        PendingRestart.clear(MainActivity.this);
+                        // 只应用「当前模式能应用」的那些：别的容器的会话不在眼前，
+                        // 重启它等于暗杀用户可能在用的 tab。那些留作待应用，切过去再应用。
+                        boolean inContainer = MODE_CONTAINER.equals(mode);
+                        String active = inContainer ? Containers.activeName(MainActivity.this) : null;
+                        java.util.List<PendingRestart.Entry> applied = new java.util.ArrayList<>();
+                        java.util.List<PendingRestart.Entry> remain = new java.util.ArrayList<>();
+                        for (PendingRestart.Entry e : entries) {
+                            if (PendingRestart.appliesNow(e, inContainer, active)) {
+                                applied.add(e);
+                            } else {
+                                remain.add(e);
+                            }
+                        }
+                        if (!applied.isEmpty()) {
+                            if (inContainer) {
+                                switchMode(MODE_CONTAINER, active, true);
+                            } else {
+                                restartLastKind();
+                            }
+                        }
+                        PendingRestart.set(MainActivity.this, remain);
                         updateStatus(null);
-                        boolean containers = PendingRestart.affectsContainers(entries);
-                        boolean local = PendingRestart.affectsLocal(entries);
-                        if (MODE_CONTAINER.equals(mode) && containers) {
-                            // 只重启当前活动容器的会话；别的容器下次启动自然会用新配置
-                            switchMode(MODE_CONTAINER, Containers.activeName(MainActivity.this), true);
-                        } else if (MODE_LOCAL.equals(mode) && local) {
-                            restartLastKind();
-                        } else {
-                            toast("改动会在各自下次启动时生效（当前没有受影响的会话）");
+                        if (applied.isEmpty()) {
+                            toast(remain.isEmpty()
+                                    ? "没有待生效的改动"
+                                    : "当前模式的会话不受这些改动影响；切到对应容器后再应用");
                         }
                     }
                 })
