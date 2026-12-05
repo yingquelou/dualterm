@@ -29,18 +29,20 @@ bash scripts/fetch-runtime.sh                                          # Linux /
 
 运行时脚本默认准备单一 ABI（脚本参数可指定 `arm64-v8a` / `armeabi-v7a` / `x86_64`），发布流水线会依次准备三个。
 
-wrapper 首次运行会从 `services.gradle.org` 下载 Gradle 8.14.8（约 130MB）；离线环境可自备同版本分发，或直接用本机 Gradle：
+wrapper 首次运行会从 `services.gradle.org` 下载 Gradle 8.14.8（约 130MB），AGP 8.13.2 等构建插件也会下载到 Gradle 用户目录。网络受限时这一步不报错、只是长时间没有输出（每个仓库都有连接超时与重试），看起来像"卡住"——**离线环境把 `GRADLE_USER_HOME` 指到已经暖过的缓存目录，并加 `--offline`**：
 
 ```bash
-gradle assembleDebug           # 等价，跳过 wrapper 下载
+export JAVA_HOME=$PWD/.toolchain/jdk/jdk-17.0.2
+export GRADLE_USER_HOME=$PWD/.toolchain/gradle-home   # 本机暖过的缓存（AGP 8.13.2 + 分发 + 依赖）
+./gradlew --offline assembleDebug
 ```
 
-> 命令行构建需要 `ANDROID_HOME`（或 `local.properties` 里的 `sdk.dir`）与 `JAVA_HOME` 指向 JDK 17。
+> 命令行构建需要 `ANDROID_HOME`（或 `local.properties` 里的 `sdk.dir`）与 `JAVA_HOME` 指向 JDK 17。`GRADLE_USER_HOME` 不设时会用 `~/.gradle`——若那份缓存里没有 AGP 8.13.2，构建就会转去联网解析，这是本机"编译要等好几分钟"的常见原因。`.toolchain/` 不进版本库：换机器或清过缓存后，第一次构建需要联网把分发与依赖拉全。
 
 ## 测试
 
-桌面回归七套、真机冒烟与人工手测的分工、跑法与结果归档，统一在 [testing.md](testing.md)。
-发布流水线在打包前会跑全七套桌面回归，任一失败即中止。
+桌面回归八套、真机冒烟与人工手测的分工、跑法与结果归档，统一在 [testing.md](testing.md)。
+发布流水线在打包前会跑全八套桌面回归，任一失败即中止。
 
 ## 发布
 
@@ -58,8 +60,13 @@ git push origin v3.6.0
 1. 用 `scripts/fetch-runtime.sh` 拉三个 ABI 的 proot 运行时（二进制不入库，见
    `.gitignore`；不拉就会产出「能安装、但容器模式一进就报缺运行时」的包）。
    rootfs 不进包，镜像由用户在应用内 `docker pull` / 导入 tar 获取
-2. 跑七套桌面回归：EmuTest / TarTest / ImportTest / RegistryTest / SecTest / PortsTest / KbdTest
-3. `assembleRelease`，产物重命名为 `dualterm-<版本>.apk` 并附 `SHA256SUMS`
+2. 跑八套桌面回归：EmuTest / TarTest / ImportTest / RegistryTest / SecTest / PortsTest /
+   KbdTest / CfgTest
+3. `assembleRelease`，产物重命名为 `dualterm-<版本>.apk`，并附 `SHA256SUMS` 与
+   `BUILDINFO.txt`（由 `tools/make-buildinfo.sh` 生成：commit / tag / worktree 是否干净 /
+   JDK / Gradle / platform / build-tools / NDK / APK 摘要 / 三个 ABI 的 proot 指纹）。
+   审核方与半年后的自己都要用它确认「这份 APK 的出处」；worktree 为 dirty 时说明
+   同一 commit 也无法复现
 4. 校验 APK 内三个 ABI 的 `libproot.so` 都在，缺失即失败（rootfs 不进包，不校验）；
    并用 `tools/check_16k_align.py` 校验 64 位 so 的 `PT_LOAD` 16KB 页对齐，不合格即失败
 

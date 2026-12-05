@@ -12,8 +12,28 @@
 proot --kill-on-exit --link2symlink -0 -r <rootfs> \
       -b /dev -b /proc -b /sys -b /dev/urandom:/dev/random \
       -b /proc/self/fd:/dev/fd -b <files>/container/home:/root -b /sdcard \
-      -w /root /usr/bin/env -i HOME=/root SHELL=<登录shell> PATH=… TERM=xterm-256color <登录shell> -l
+      -w <工作目录> /usr/bin/env -i <环境变量…> <命令…>
 ```
+
+`-w` 之后的部分由 [`LaunchCommand`](../../../app/src/main/java/dev/dualterm/container/LaunchCommand.java)
+组装（纯函数，`tools/CfgTest.java` 覆盖）：
+
+- **环境变量**按「镜像 Env（仅按镜像启动）→ 终端固定项（HOME/SHELL/PATH/TERM/
+  COLORTERM/LANG/TZ/DUALTERM_CONTAINER）→ 用户配置」三层排，后者覆盖前者。
+  固定项排在镜像之后是刻意的：镜像的 `PATH` 常常只写自己的前缀，盖掉会丢
+  `/usr/local/bin`。
+- **命令**三种：`<登录shell> -l`（默认）、镜像的 `ENTRYPOINT + CMD`（原样 argv，
+  不拆词——shell form 的 CMD 就是一个 argv 项）、`<登录shell> -lc "<自定义命令>"`。
+- **时区**：`Tz.forContainer()` 先看 rootfs 有没有 `usr/share/zoneinfo/<区名>`，
+  有就给区名（夏令时正确），没有就给 POSIX 固定偏移（东八区是 `TZ=UTC-8`，
+  POSIX 反号）。精简镜像基本都没 tzdata，所以默认走固定偏移。
+- 工作目录为空或相对路径一律回落 `/root`：`-w` 传相对路径会相对 proot 自己的
+  当前目录解析，结果不可预期。
+
+镜像的 `ENTRYPOINT` / `CMD` / `WorkingDir` / `Env` 落在 `images/<镜像>/config.txt`：
+拉取时复用平台闸门已经取回的那份 config blob，导入时读 `manifest.json` 的
+`Config`（docker save）或 `config.digest`（OCI）。存的是一份四行文本而不是 JSON，
+读回来时不依赖 `org.json`（桌面回归里它是桩）。
 
 `-0` 是假 root（容器内 `uid=0`）；`--link2symlink` 让 `apk` 的硬链接在 SELinux 下也能通过。
 

@@ -148,22 +148,22 @@ public class CfgTest {
 
     static void testTz() throws Exception {
         TimeZone shanghai = TimeZone.getTimeZone("Asia/Shanghai");
-        eq("东八区 POSIX 反号", "UTC-8", Tz.posix(shanghai, System.currentTimeMillis()));
+        eq("东八区 POSIX 反号且区名带尖括号", "<UTC+8>-8", Tz.posix(shanghai, System.currentTimeMillis()));
 
         TimeZone utc = TimeZone.getTimeZone("UTC");
         eq("UTC", "UTC", Tz.posix(utc, System.currentTimeMillis()));
 
         TimeZone kolkata = TimeZone.getTimeZone("Asia/Kolkata");
-        eq("半小时时区", "UTC-5:30", Tz.posix(kolkata, System.currentTimeMillis()));
+        eq("半小时时区", "<UTC+5:30>-5:30", Tz.posix(kolkata, System.currentTimeMillis()));
 
         TimeZone newYork = TimeZone.getTimeZone("America/New_York");
         String posix = Tz.posix(newYork, System.currentTimeMillis());
-        ok("西半球是加号：" + posix, posix.startsWith("UTC+"));
+        ok("西半球是加号：" + posix, posix.startsWith("<UTC-") && posix.endsWith("+5"));
 
         // 有 tzdata 时用区名（能表达夏令时），没有就回落固定偏移
         File tmp = new File(System.getProperty("java.io.tmpdir"),
                 "dt-tz-" + System.nanoTime());
-        eq("无 tzdata → 固定偏移", "UTC-8", Tz.forContainer(tmp, shanghai,
+        eq("无 tzdata → 固定偏移", "<UTC+8>-8", Tz.forContainer(tmp, shanghai,
                 System.currentTimeMillis()));
         File zone = new File(tmp, "usr/share/zoneinfo/Asia/Shanghai");
         ok("建 zoneinfo 目录", zone.getParentFile().mkdirs());

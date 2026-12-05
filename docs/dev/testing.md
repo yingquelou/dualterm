@@ -4,7 +4,7 @@
 
 | 层 | 手段 | 覆盖什么 | 什么时候跑 | 结果记在哪 |
 |---|---|---|---|---|
-| 桌面回归 | 桌面 JVM 跑七套 `tools/*Test.java` | 仿真器语义、解包、ref 解析、注入转义、端口解析、键步骤逻辑 | 每次改动相关模块；CI 打包前全跑 | 终端打印 `ALL PASS` / `n PASS`，失败即阻断发布 |
+| 桌面回归 | 桌面 JVM 跑八套 `tools/*Test.java` | 仿真器语义、解包、ref 解析、注入转义、端口解析、键步骤逻辑 | 每次改动相关模块；CI 打包前全跑 | 终端打印 `ALL PASS` / `n PASS`，失败即阻断发布 |
 | 真机冒烟 | adb 注入 + `logcat`（tag `DualTerm`，`out#` 逐块） | 启动、会话、PTY 字节流、a11y 节点可读性 | 桌面回归绿了之后，改动碰 PTY/UI 时 | [verification/](verification/README.md) |
 | 人工手测 | 照 [manual-test.md](manual-test.md) 逐项过 | 手感、输入法组合、只有人眼能判的观感 | 发版前；改了输入/键条/菜单时 | 同上 |
 
@@ -17,7 +17,7 @@
 |---|---|---|
 | 零第三方依赖 | `bash tools/check-zero-deps.sh` | 「只取一两个类」让 APK 从 526KB 回到 1.9MB |
 | 文档链接与锚点 | `python3 tools/check_docs.py --verbose` | 拆分、改名后留下死链（2026-12 一次查出 8 处） |
-| 桌面回归七套 | `bash tools/run-desktop-tests.sh` | 逻辑回归；此前只在打 tag 时跑 |
+| 桌面回归八套 | `bash tools/run-desktop-tests.sh` | 逻辑回归；此前只在打 tag 时跑 |
 | APK 体积 < 1MB | `release.yml` 的「校验产物」 | 体积越过 [scope.md](scope.md) 的硬边界 |
 
 `check_docs.py` 按 GitHub 的 slug 规则算锚点（小写、删标点、空格转连字符、
@@ -26,10 +26,10 @@
 转成 Windows 路径（复合 classpath 里的 `/e/...` 不会被 MSYS 自动转换，
 `ImportTest` 会因此报 `NoClassDefFoundError: org/json/JSONException`）。
 
-## 一、桌面回归（七套）
+## 一、桌面回归（八套）
 
-七套测试都不需要设备，用桌面 JVM 直接跑。除 EmuTest 外，其余用 `android.jar` 作编译桩
-（只为类加载，不调用桩方法）。CI 的发布流水线会在打包前跑全七套。
+八套测试都不需要设备，用桌面 JVM 直接跑。除 EmuTest / CfgTest 外，其余用 `android.jar`
+作编译桩（只为类加载，不调用桩方法）。CI 的发布流水线会在打包前跑全八套。
 
 > `android.jar` 要同时出现在**编译**与**运行**两个 `-cp` 里：运行期 `ImportTest` /
 > `RegistryTest` 会加载 `org.json.*`、`KbdTest` 会加载 `TerminalView` 里的静态方法，
@@ -47,7 +47,7 @@ java -cp /tmp/etest EmuTest      # 全部通过时打印 ALL PASS
 scrollback 隔离、SO/SI、CPR、resize（顶裁/底回填/scrollback 保留/宽字符跨界/缩高再复原
 幂等/仍折行时按新宽度重分割）、DECALN、`ESC % G` 参数字节吞除、DECSTR、DECOM 原点模式、
 SGR 冒号真彩、modifyOtherKeys 不当 SGR、制表位（HTS/TBC）、组合字符、DCH 宽字符修复、BCE、
-选区取文本（软换行拼行 / 填充剥除 / 宽字符收拢 / 全局行号）、长按选词的词边界（空白 /
+选区取文本（软换行拼行 / 填充剥除 / 宽字符收拢 / 全局行号）、搜索（大小写、宽字符列跨度、命中历史行）、长按选词的词边界（空白 /
 标点 / 宽字符逐字 / 跨软换行）与无障碍逻辑行文本（wrapped 拼接 / 续行标记 / 空白行）。
 修改仿真器后先跑这一套，再上真机看 vim。
 
@@ -83,6 +83,12 @@ JSON 解析与流下载依赖 Context，留真机验证（已过，见 [pull-reg
 
 **端口声明**（`tools/PortsTest.java`，同款跑法）：`-p` 写法解析（同端口直通、重映射识别、
 udp / 范围 / IPv6 / 越界拒绝）与提示文案。
+
+**容器启动配置**（`tools/CfgTest.java`，同款跑法）：`StartConfig` 的序列化往返
+（含引号、换行、制表符）、环境变量的合法性检查与注释跳过、`LaunchCommand` 的三层
+环境变量顺序与三种命令形态、`Tz` 的 POSIX 反号与「有 tzdata 用区名」分支、
+`ImageConfig` 的存取与 shell-form 不拆词。启动参数错了在真机上表现为「容器能起但
+行为不对」，排查一轮要几分钟，这里 49 条断言钉住。
 
 **辅助键盘**（`tools/KbdTest.java`，同款跑法）：自定义键步骤序列的纯逻辑——`StepMode`
 六种模式（文本 / ^X / ESC / 字节 / 回车 / 延迟）的值校验、规范化、字节变换与自动标签，

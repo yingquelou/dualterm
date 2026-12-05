@@ -26,9 +26,11 @@
 | 运行时 | 只有 PRoot；不引入第二套隔离，不自建用户态 | 通用内核没编用户命名空间、应用 seccomp 拦 `mount`/`chroot`、AVF 只给系统应用 | 换实现等于换产品，见 decisions 第 24 节 |
 | 体积 | APK 控制在 1MB 以内；不为便利引入 UI 库 | 0.55MB 是卖点 | 2026-11-28 那次 1.99MB 的教训 |
 | 依赖 | 新增依赖必须「被深度使用」，只取一两个类不算 | 三个库换两个控件不值 | 供应链、体积、许可三重成本 |
-| 渠道 | GitHub Releases + IzzyOnDroid；F-Droid 需先改包；Play 与国内商店不做 | 见 [distribution.md](distribution.md) | 审核成本换功能阉割，且换不来用户 |
+| 渠道 | GitHub Releases + IzzyOnDroid；F-Droid 主库、Play、国内商店不做 | 见 [distribution.md](distribution.md) | 要进主库只能阉割功能（无容器 flavor）或长期自编 proot，两条都不值 |
 | 许可 | MIT + 第三方声明；proot / talloc 单独列 | GPL/LGPL 的分发义务 | 合规风险，F-Droid 评审必查 |
 | 权限 | 只声明必需；容器、存储、联网都是用户主动行为 | Play/Accrescent 的否决点都在这 | 商店信任与上架资格 |
+| 数据 | 备份只做「变更层」；rootfs 不落外置存储 | FUSE 无可执行语义（proot loader 要 `mmap(PROT_EXEC)`）；全量 tar 与容器体量同阶 | 见 [decisions 第 26 节](decisions/2026-12.md) |
+| 配色 | 单一深色 + 对比度约束，不做主题切换 | 16 色槽是程序与终端之间的契约，换主题等于换解释 | 见 [decisions 第 27 节](decisions/2026-12.md) |
 | 文档 | README + docs 是唯一事实源，站点只做入口 | 见 [decisions 第 23 节](decisions/2026-12.md) | 双份维护、版本漂移 |
 | 签名 | 正式包只走 Secrets；仓库内测试密钥仅本地 | 公开密钥不构成身份保证 | 更新链可被伪造 |
 
