@@ -142,7 +142,6 @@ GET .../blobs/<manifest.config.digest>    (image config，几 KB)
 - config 取不到（镜像站不允许匿名取 blob）或字段缺失：**跳过**，交给落地后的
   ELF 校验兜底——校验不能变成新的失败点。
 
-
 ### 3.7 层下载与叠加
 
 - 白名单 `layers[].mediaType`：

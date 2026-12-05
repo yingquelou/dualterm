@@ -54,7 +54,7 @@ files/container/
   时自动展开，之后折还是展由你决定；
 - 底部操作栏：`新建`（选镜像 → 起名 → 物化一份 rootfs）、`拉取`、`导入`、
   `换源`，四个动作都带图标——一行放四个全词太挤，图标接走前缀的视觉重量，
-  文字只留动作词（图标规范见 [dev/internals.md](dev/internals.md#图标方案2026-11-28)）。
+  文字只留动作词（图标规范见 [dev/internals/ui.md](dev/internals/ui.md#图标方案2026-11-28)）。
   后三个都是镜像侧动作，与控制台的 `pull` / `load` / `mirror` 等价；
   控制台另有标题栏的「控制台」入口；
 - **点镜像的 `⋯` 或点任意容器进属性页**：容器给类型、状态、来源镜像、创建
@@ -66,7 +66,6 @@ files/container/
 
 列表只放两行不是省事，是取舍：占用体积、路径、时间这些「偶尔要看、每次列出来
 就是噪音」的信息挪进属性页，列表才扫得动。
-
 
 ```
 images                     # 列出镜像
@@ -111,12 +110,42 @@ realm 取 token（镜像站自报端点，不依赖 auth.docker.io），全匿�
 
 **不支持**：`build`、`commit`、`push`、`compose`、网络管理、端口重映射——这些必须有真 `dockerd` 或 NAT。
 
+## 启动配置：进容器时执行什么
+
+容器详情页（点容器行）多了一行「启动方式」和按钮「启动配置…」。三选一：
+
+| 方式 | 起什么 | 适用 |
+|---|---|---|
+| 登录 shell（默认） | 发行版 `/etc/passwd` 里 root 的 shell，`-l` 登录 | 当开发环境用 |
+| 按镜像启动 | 镜像声明的 `ENTRYPOINT` + `CMD` | 服务类镜像（nginx、redis）：进来就是它本来的启动命令 |
+| 自定义命令 | 你写的一行，用登录 shell `-lc` 执行 | 每次进来先 `cd` 到项目、先 `source` 环境 |
+
+同一页还能填**工作目录**（默认 `/root`，即绑定到宿主的那个 home）与**环境变量**
+（每行一条 `KEY=VALUE`，启动时用 `/usr/bin/env -i` 注入）。改动在**下次打开该容器
+会话**时生效，正在跑的会话不重启。
+
+从命令行建容器时这几个参数也能给，而且会**记成启动配置**（不再是「忽略」）：
+`docker run -e K=V -w /srv IMAGE 命令…`。镜像的 `ENTRYPOINT` / `CMD` / `WorkingDir` /
+`Env` 在拉取或导入时就已采集（`images/<镜像>/config.txt`），所以「按镜像启动」不
+需要联网也不需要你再抄一遍命令。
+
+几点要知道：
+
+- **这不是 `docker run -d`**：容器里跑的还是前台进程，进程退出会话就结束，没有
+  重启策略、没有 healthcheck、没有日志收集；`daemon off;` 那类 CMD 正好适配。
+- 镜像里的 `User` 不生效（proot 恒以假 root / 应用 uid 运行），所以以 `USER nginx`
+  结尾的镜像会以 root 身份跑。
+- 镜像 Env 只在「按镜像启动」时注入；登录 shell 与自定义命令只用终端固定的那几个
+  （`PATH` 等），否则镜像里写死的 `PATH` 会把 `/usr/local/bin` 盖掉。
+- **时区**：启动时按手机时区注入 `TZ`。镜像带 tzdata 就用区名（夏令时正确），
+  没有就用固定偏移（如 `UTC-8`）——精简镜像里 `date` 不再恒为 UTC，但不会跟随夏令时。
+
 ## 容器内没有 docker 命令
 
 容器内不存在任何 docker 命令：管理动作（拉镜像、建删容器、换镜像源）都在
 App 的管理界面或控制台里做，容器里只跑你的程序。曾考虑过在容器内放转发
 脚本、经文件信箱转发命令给 App 的方案，因与镜像自带 docker 同名冲突等
-代价放弃，取舍记录见 [dev/internals.md](dev/internals.md#容器内为什么不提供-docker-命令)。
+代价放弃，取舍记录见 [dev/internals/container.md](dev/internals/container.md#容器内为什么不提供-docker-命令)。
 
 ## 端口：同端口直通，不做映射
 
@@ -138,10 +167,10 @@ App 的管理界面或控制台里做，容器里只跑你的程序。曾考虑�
 启动 `dockerd` 需要 root；多数手机厂商内核没有开启这些选项，`dockerd` 起不来。
 因此默认使用 PRoot（纯用户态、验证过的路线），Docker 后端按实验性功能对待：
 探测失败会明确报错并提示切回，不会假装可用。后端抽象与固定 host 网络的
-工程取舍见 [dev/internals.md](dev/internals.md#docker-后端抽象)。
+工程取舍见 [dev/internals/container.md](dev/internals/container.md#docker-后端抽象)。
 
 要在手机上获得真正的 Docker 支持，前提是设备运行带 namespace 的内核，属于 ROM 层面的改动。
 
 ## 相关实现细节
 
-proot 启动参数、Android 专属前提（`exec` 权限、`extractNativeLibs`、`PROOT_LOADER`）见 [dev/internals.md](dev/internals.md#容器启动)。
+proot 启动参数、Android 专属前提（`exec` 权限、`extractNativeLibs`、`PROOT_LOADER`）见 [dev/internals/container.md](dev/internals/container.md#容器启动)。

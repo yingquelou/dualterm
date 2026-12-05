@@ -17,6 +17,8 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -1802,8 +1804,10 @@ public class MainActivity extends Activity
                         "重启当前会话", "退出应用（结束会话）"},
                 new int[]{29, 1, 17}));
         groups.add(new MenuSheet.Group("屏幕内容",
-                new String[]{"复制全部输出", "复制当前屏", "粘贴", "清屏"},
-                new int[]{2, 18, 3, 4}));
+                new String[]{"复制全部输出", "复制当前屏", "粘贴",
+                        "多行粘贴确认：" + (prefs.getBoolean("paste_confirm", true) ? "开" : "关"),
+                        "搜索输出…", "清屏"},
+                new int[]{2, 18, 3, 31, 32, 4}));
         groups.add(new MenuSheet.Group("键盘与输入法",
                 new String[]{"切换输入法…", "输入法设置…",
                         "外接键盘中文输入：" + takeoverLabel(),
@@ -1991,6 +1995,12 @@ public class MainActivity extends Activity
                 return true;
             case 30:
                 showWrapColsDialog();
+                return true;
+            case 31:
+                togglePasteConfirm();
+                return true;
+            case 32:
+                showSearchDialog();
                 return true;
             case 27:
                 showHandleMetricsDialog();
@@ -2392,6 +2402,87 @@ public class MainActivity extends Activity
         if (text != null && text.length() > 0) {
             terminal.pasteText(text.toString());
         }
+    }
+
+    /** 多行粘贴确认的开关（默认开；关掉的人通常是「我知道我在粘什么」）。 */
+    private void togglePasteConfirm() {
+        boolean on = !prefs.getBoolean("paste_confirm", true);
+        prefs.edit().putBoolean("paste_confirm", on).apply();
+        toast(on ? "多行粘贴会先确认" : "多行粘贴不再确认（程序未开括号粘贴时仍按行执行）");
+    }
+
+    /**
+     * 搜索输出：在 scrollback + 当前屏里找子串，高亮全部命中并跳转。
+     *
+     * <p>对话框里的「查找 / 上一个 / 下一个」三态是刻意的：第一次点「查找」才真正
+     * 扫一遍（几万行不必边打字边扫），之后再点就变成「下一个」，同时露出「上一个」。
+     * 关掉对话框清掉高亮——留着高亮却没法继续跳，反而像搜索没退出。
+     */
+    private void showSearchDialog() {
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(18);
+        box.setPadding(pad, pad / 2, pad, 0);
+
+        final EditText input = new EditText(this);
+        input.setHint("要查找的文本");
+        input.setSingleLine(true);
+        box.addView(input);
+
+        final CheckBox caseBox = new CheckBox(this);
+        caseBox.setText("区分大小写");
+        caseBox.setTextSize(13);
+        box.addView(caseBox);
+
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("搜索输出")
+                .setView(box)
+                .setNegativeButton("关闭", null)
+                .setNeutralButton("上一个", null)
+                .setPositiveButton("查找", null)
+                .create();
+
+        dialog.setOnShowListener(d -> {
+            final Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            final Button neutral = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+            neutral.setVisibility(View.GONE);
+
+            final Runnable doSearch = () -> {
+                String needle = input.getText().toString();
+                if (needle.isEmpty()) {
+                    toast("先输入要查找的文本");
+                    return;
+                }
+                int n = terminal.search(needle, caseBox.isChecked());
+                if (n == 0) {
+                    toast("没有找到：" + needle);
+                    return;
+                }
+                positive.setText("下一个");
+                neutral.setVisibility(View.VISIBLE);
+                toast(n == 1 ? "找到 1 处" : "共 " + n + " 处，已跳到第 1 处");
+            };
+
+            positive.setOnClickListener(v -> {
+                if ("查找".contentEquals(positive.getText())) {
+                    doSearch.run();
+                } else {
+                    terminal.searchStep(1);
+                }
+            });
+            neutral.setOnClickListener(v -> terminal.searchStep(-1));
+            input.setOnEditorActionListener((v, actionId, event) -> {
+                if ("查找".contentEquals(positive.getText())) {
+                    doSearch.run();
+                } else {
+                    terminal.searchStep(1);
+                }
+                return true;
+            });
+            dialog.setOnDismissListener(d2 -> terminal.clearSearch());
+            input.requestFocus();
+        });
+        dialog.show();
     }
 
     private void changeFontSize(int delta) {

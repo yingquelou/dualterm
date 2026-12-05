@@ -720,6 +720,97 @@ public final class TerminalEmulator {
         return abs < sbCount ? sbGet(abs) : lines[abs - sbCount];
     }
 
+    /* -------------------- 搜索 -------------------- */
+
+    /** 一处命中：全局行号 + 起止列（0 基、闭区间，按格计而不是按字符）。 */
+    public static final class Match {
+        public final int line;
+        public final int colStart;
+        public final int colEnd;
+
+        Match(int line, int colStart, int colEnd) {
+            this.line = line;
+            this.colStart = colStart;
+            this.colEnd = colEnd;
+        }
+    }
+
+    /** 单次搜索的命中上限：再多的命中也看不过来，且能把病态输入的代价钉住。 */
+    private static final int SEARCH_LIMIT = 2000;
+
+    /**
+     * 在 scrollback + 当前屏里找子串，返回全部命中（按行号升序、行内按列升序）。
+     *
+     * <p>做的是字面子串匹配而不是正则：终端里搜的多半是路径、报错、grep 出来的
+     * 片段，正则里的 {@code .} {@code *} 会把它们解释成通配符，反而搜不到。
+     *
+     * <p>列号按「格」算而不是按字符算：宽字符占两格、其后一格是 0 占位，
+     * 高亮范围要落在可视格上，否则中文行的高亮会整体左移。
+     *
+     * <p>已知边界：软换行（autowrap）折开的一行在缓冲区里是两行，跨折行点的
+     * 匹配找不到——与 xterm 的搜索行为一致，不值得为此先把行拼回去。
+     */
+    public synchronized java.util.List<Match> search(String needle, boolean caseSensitive) {
+        java.util.List<Match> out = new java.util.ArrayList<>();
+        if (needle == null || needle.isEmpty()) {
+            return out;
+        }
+        int sbCount = sbSize();
+        int total = sbCount + rows;
+        int[] cellOf = new int[0];
+        StringBuilder sb = new StringBuilder(0);
+        for (int abs = 0; abs < total; abs++) {
+            Line ln = abs < sbCount ? sbGet(abs) : lines[abs - sbCount];
+            if (ln == null) {
+                continue;
+            }
+            // 文本 + 「第 i 个字符来自第几格」的映射，一遍扫描同时产出
+            sb.setLength(0);
+            int need = ln.text.length * 2;
+            if (cellOf.length < need) {
+                cellOf = new int[need];
+            }
+            for (int i = 0; i < ln.text.length; i++) {
+                int cp = ln.text[i];
+                if (cp == 0) {
+                    continue;           // 宽字符的第二格
+                }
+                int before = sb.length();
+                sb.appendCodePoint(cp);
+                for (int k = before; k < sb.length(); k++) {
+                    cellOf[k] = i;
+                }
+            }
+            String s = sb.toString();
+            int m = needle.length();
+            if (s.length() < m) {
+                continue;
+            }
+            for (int at = 0; at + m <= s.length(); at++) {
+                // 大小写敏感用 startsWith，忽略大小写用 regionMatches——两者都不改变
+                // 长度，列号映射才不会错位（toLowerCase 在个别语言里会变长）
+                boolean hit = caseSensitive
+                        ? s.startsWith(needle, at)
+                        : s.regionMatches(true, at, needle, 0, m);
+                if (!hit) {
+                    continue;
+                }
+                int lastChar = at + m - 1;
+                int colEnd = cellOf[lastChar];
+                // 命中结尾若是宽字符，它占两格（后一格是 0 占位），高亮要盖满，
+                // 否则中文命中的高亮会缺右半边
+                if (colEnd + 1 < ln.text.length && ln.text[colEnd + 1] == 0) {
+                    colEnd++;
+                }
+                out.add(new Match(evictedRows + abs, cellOf[at], colEnd));
+                if (out.size() >= SEARCH_LIMIT) {
+                    return out;
+                }
+            }
+        }
+        return out;
+    }
+
     /**
      * 选区文本。参数为全局行号 + 0 基列号，起止顺序自动归一。
      * 语义对齐 xterm 的线性（click-drag）选区：

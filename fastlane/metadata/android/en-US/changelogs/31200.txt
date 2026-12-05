@@ -1,0 +1,3 @@
+Rendering: viewport sync now happens once before drawing (anchor, cursor follow, clamping), overlays use their own paint, column edges are integers. The local shell prompt is no longer overwritten by /system/etc/mkshrc.
+New: line width can follow the screen or be fixed, with horizontal dragging when content is wider; font size steps.
+Performance: 1.09 ms per frame scrolling 42 columns, 1.29 ms dragging 1024 columns (framestats, same device).

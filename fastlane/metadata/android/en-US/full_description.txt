@@ -1,0 +1,19 @@
+DualTerm is a terminal emulator with two kinds of sessions in one 0.5 MB APK.
+
+Local mode runs Android's own /system/bin/sh inside the app sandbox. Nothing to download, works right after install, and can be elevated with su on rooted devices.
+
+Container mode gives you an independent Linux rootfs and a fake root user. The runtime uses PRoot for path redirection, so it needs neither root nor kernel namespaces. Get an image by pulling Alpine inside the app, or by importing an archive produced by docker save / docker export / OCI.
+
+Terminal: VT100/xterm subset. vim, htop, tmux and less run normally (DEC line drawing, alternate screen, mouse reporting, bracketed paste, BCE, combining characters). Scrollback with inertial dragging, word-boundary selection, selection handles, and OSC 52 clipboard writes from programs.
+
+Input: full external keyboard mapping including Ctrl/Alt combos and F1-F12; on touch, the system IME plus an auxiliary key row (edit keys and F keys fixed, control characters and shell symbols customizable).
+
+Sessions: multiple tabs that keep their own state; a foreground service with a partial wake lock keeps them alive in the background.
+
+Please note:
+
+- Container mode is not kernel-level isolation: it shares the kernel, /proc and the network stack with Android.
+- Images are downloaded only when you ask for them; no rootfs is bundled.
+- No ads, no trackers, no analytics, no third-party libraries.
+
+License: MIT. Licenses of the bundled components are listed in THIRD_PARTY_NOTICES.md.

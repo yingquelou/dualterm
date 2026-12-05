@@ -1,0 +1,140 @@
+# 实现说明 · 容器与运行时
+
+容器模式只有一条运行时：PRoot（Docker 后端是实验分支，默认不走）。这一层的
+难点不在「跑起来」，而在 Android 不肯给的三样东西——可执行位、硬链接、
+命名空间，见下文逐条。
+
+## 容器启动
+
+`ProotRuntime` 拼出的命令行：
+
+```
+proot --kill-on-exit --link2symlink -0 -r <rootfs> \
+      -b /dev -b /proc -b /sys -b /dev/urandom:/dev/random \
+      -b /proc/self/fd:/dev/fd -b <files>/container/home:/root -b /sdcard \
+      -w <工作目录> /usr/bin/env -i <环境变量…> <命令…>
+```
+
+`-w` 之后的部分由 [`LaunchCommand`](../../../app/src/main/java/dev/dualterm/container/LaunchCommand.java)
+组装（纯函数，`tools/CfgTest.java` 覆盖）：
+
+- **环境变量**按「镜像 Env（仅按镜像启动）→ 终端固定项（HOME/SHELL/PATH/TERM/
+  COLORTERM/LANG/TZ/DUALTERM_CONTAINER）→ 用户配置」三层排，后者覆盖前者。
+  固定项排在镜像之后是刻意的：镜像的 `PATH` 常常只写自己的前缀，盖掉会丢
+  `/usr/local/bin`。
+- **命令**三种：`<登录shell> -l`（默认）、镜像的 `ENTRYPOINT + CMD`（原样 argv，
+  不拆词——shell form 的 CMD 就是一个 argv 项）、`<登录shell> -lc "<自定义命令>"`。
+- **时区**：`Tz.forContainer()` 先看 rootfs 有没有 `usr/share/zoneinfo/<区名>`，
+  有就给区名（夏令时正确），没有就给 POSIX 固定偏移（东八区是 `TZ=UTC-8`，
+  POSIX 反号）。精简镜像基本都没 tzdata，所以默认走固定偏移。
+- 工作目录为空或相对路径一律回落 `/root`：`-w` 传相对路径会相对 proot 自己的
+  当前目录解析，结果不可预期。
+
+镜像的 `ENTRYPOINT` / `CMD` / `WorkingDir` / `Env` 落在 `images/<镜像>/config.txt`：
+拉取时复用平台闸门已经取回的那份 config blob，导入时读 `manifest.json` 的
+`Config`（docker save）或 `config.digest`（OCI）。存的是一份四行文本而不是 JSON，
+读回来时不依赖 `org.json`（桌面回归里它是桩）。
+
+`-0` 是假 root（容器内 `uid=0`）；`--link2symlink` 让 `apk` 的硬链接在 SELinux 下也能通过。
+
+登录 shell 按标准语义取自 rootfs 的 `/etc/passwd`（root 条目第 7 字段）：
+Debian 是 `/bin/bash`、Alpine 是 `/bin/sh`——发行版自己决定，app 不选。
+passwd 缺失、解析不出或该 shell 不在 rootfs 里时回退 `/bin/sh`。
+
+启动预检（`launchSpec`）会先把「rootfs 不完整 / 架构不符 / `/usr/bin/env`
+没有可执行位」翻译成带修复指引的中文报错，而不是放给 proot 吐一句英文
+`not executable` / SIGBUS。
+
+### 镜像层解包：硬链接兜底与 uutils
+
+app 进程的 `link()` 一律被 **SELinux** 拒绝——不是系统调用缺失（bionic 有
+`link(2)`，`Files.createLink` 直通它），也不是存储权限（app 私有目录本就
+不需要任何权限）：AOSP sepolicy 对 `untrusted_app`/`priv_app` 域一律
+`neverallow file_type:file link`（Android 6 起如此，注释写明理由：installd
+无法保证删净被链接的文件、硬链接易被用于安全攻击）。实测同一台设备上
+shell 域（`/data/local/tmp`）也被拒——是域级策略而非目录/文件系统问题；
+符号链接属 `lnk_file` 类、走另一条权限线，应用可以创建。proot 在 app
+进程内跑，容器里 `link()` 同样被拒。此前文档写「部分设备拒绝」是错的，
+实为全平台普遍策略（曾误记为 MIUI 特性）。docker 镜像层里的硬链接条目
+（type '1'）按「createLink → uutils applet 脚本 → 指向真身的符号链接 →
+实体拷贝」兜底：
+
+- 拷贝必须从源恢复可执行位——硬链接条目的 tar 头不带 x 位，丢了它
+  proot 报 `'/usr/bin/env' is not executable`；
+- **uutils 的 applet 不能走符号链接**：Ubuntu 25.10 起默认 Rust 版 coreutils，
+  applet 是 `usr/lib/cargo/bin/coreutils/<名>` 硬链接到 `/usr/bin/coreutils`；
+  Ubuntu 打的 `require-utility-to-be-invoked-at-matching-path` 补丁要求
+  `/proc/self/exe` 的**文件名**等于 `argv[0]`。符号链接解析后的最终 dentry 是
+  `coreutils`，`env`/`ls` 一律被判 `Security violation`（实测 ubuntu:25.10 的
+  容器连登录 shell 都起不来）。此时把该条目写成 60 字节脚本
+  `#!/bin/sh` + `exec /usr/bin/coreutils "<applet>" "$@"`，用多调用二进制的
+  `<名>` 参数分发：零拷贝且能过校验，代价是每次 applet 调用多一个 `/bin/sh`
+  （实测 30 次 `ls`：脚本 0.59s vs 直调 0.48s，约 +4ms/次）。没有 `/bin/sh`
+  的镜像退回拷贝；
+- 其余硬链接（busybox 这类只看 `argv[0]` 的多调用二进制）走指向最终实体的
+  符号链接：`busybox:latest` 解包 4.2MB，不再按份复制；
+- 实体拷贝是最后手段（盘满等），uutils 全家按份拷贝要 1.2GB
+  （`ubuntu:latest` 用脚本方案后落盘 ~116MB）。
+
+### Android 专属前提
+
+以下三条均为实机验证得出的必要条件，任一条不满足都会启动失败：
+
+| 前提 | 不满足时的现象 | 做法 |
+|---|---|---|
+| proot 必须能被 `exec` | 会话秒退，终端刷出 `无法执行 … Permission denied` 或 `code=127` | 打进 `jniLibs`，重命名为 `libproot.so`，安装后落在 `nativeLibraryDir` |
+| `extractNativeLibs` 必须为 true | `nativeLibraryDir` 是空目录（`total 0`），proot 不存在 | `packagingOptions { jniLibs { useLegacyPackaging true } }` |
+| rootfs 内的程序需借 proot 的 loader 启动 | proot 已启动但立刻 `status=1` | `PROOT_LOADER=<nativeLibDir>/libproot_loader.so` |
+
+原因是 `targetSdk ≥ 29` 时应用私有数据目录被强制 **noexec**（SELinux `untrusted_app` 对 `app_data_file` 无 execute 权限），`execve` 与 `dlopen` 都会被拒。Termux 可以直接在 `$PREFIX` 里运行，是因为其 `targetSdk` 仍为 28。
+
+此外，AGP 只打包匹配 `lib*.so` 的文件，`libtalloc.so.2` 会被**静默丢弃**（构建成功、运行期缺库）。脚本因此把 proot 的 `DT_NEEDED` 字符串原位改写为 `libtalloc2.so`（更短，NUL 补齐），库文件随之改名。
+
+## 长任务与进度条（2026-11-26）
+
+- `showProgress / updateProgress / hideProgress` 只驱动顶栏下方 `progress_strip`
+  一行（`@id/progress_text` + 小号 indeterminate ProgressBar），不再用全屏 scrim；
+  拉取 / 导入 / 创建期间菜单、会话、其它 tab 全程可用。
+- 全屏 `overlay` 只留给「启动容器」——它需要短暂独占（接上 PTY 再切屏）。
+- 拉取与导入走独立执行器 `dualterm-io`（Host `ioLong()`），不占 `background`
+  单线程队列：下载/解包期间启动容器、重建容器不再排在后面；两者共用一条线程
+  也顺带串行化「同时改镜像注册表」的写操作。`onDestroy`（`isFinishing`）一并
+  `shutdownNow`。
+- 重入守卫在 `ContainerDialogs.pulling`（tag 集合）：同一镜像重复点拉取只提示不重跑。
+  未注册的镜像本来就不出现在列表里，因此不会出现「基于半成品镜像建容器」。
+- 拉取 / 导入完成后主动 `ContainerSheet.reloadIfShowing()` + `refreshImageSizesAsync()`：
+  面板开着时列表要当场多一行、大小不能停在「…」。（初版漏了这个回调，实测发现
+  要重开面板才看得到新镜像。）
+
+## 容器内为什么不提供 docker 命令
+
+曾试过在每个容器的 `/usr/local/bin/docker` 放转发脚本，靠绑定目录加文件信箱把
+命令转发给 App。能运行，但代价不划算：
+
+- 与镜像自带的真 `docker` 同名冲突，`apk add docker` 会顶掉入口，之后行为不可控；
+- 需要维护一条跨 proot 的 IPC（请求/响应文件、轮询、超时）；
+- 要支持「只让某一个终端能管理」，还得引入「管理终端」概念并与 UI 同步会话状态。
+
+现行方案：管理动作在 App 进程内直接调用 `Containers` / `DockerCli`，没有 IPC、
+没有同名冲突、没有会话状态的双向同步。控制台只做增删查（`run` 只创建容器，
+不切换终端）；「启动 / 停止 / 进入容器」属于终端会话，由 UI 负责，数据流保持单向。
+用户视角的行为说明见 [containers.md](../../containers.md#容器内没有-docker-命令)。
+
+## Docker 后端抽象
+
+后端抽象 `ContainerRuntime`，两个实现：
+
+1. `ProotRuntime`（默认）：纯用户态，验证过的路线。
+2. `DockerRuntime`（实验）：探测 `su` → 探测 `dockerd` → 启动 `dockerd` →
+   `docker run -it --net=host`。探测失败会明确报错并提示切回 PRoot，不会假装可用。
+
+固定 host 网络是刻意的选择：手机内核常常没有 iptables nat 表，bridge 模式下
+容器能起来但两头都不通；host 模式复用宿主网络栈，端口语义与 PRoot 后端一致，
+代价是端口冲突直接 `EADDRINUSE`。
+用户视角的说明见 [containers.md](../../containers.md#docker-后端为什么不是默认)。
+
+## 相关
+
+- 用户视角的容器操作：[containers.md](../../containers.md)
+- 镜像拉取的设计与错误分类：[pull-registry.md](../pull-registry.md)
+- 前端界面（面板、属性页）：[ui.md](ui.md)

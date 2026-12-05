@@ -1,4 +1,4 @@
-# 构建、测试与发布
+# 构建与发布
 
 ## 环境
 
@@ -29,69 +29,20 @@ bash scripts/fetch-runtime.sh                                          # Linux /
 
 运行时脚本默认准备单一 ABI（脚本参数可指定 `arm64-v8a` / `armeabi-v7a` / `x86_64`），发布流水线会依次准备三个。
 
-wrapper 首次运行会从 `services.gradle.org` 下载 Gradle 8.14.8（约 130MB）；离线环境可自备同版本分发，或直接用本机 Gradle：
+wrapper 首次运行会从 `services.gradle.org` 下载 Gradle 8.14.8（约 130MB），AGP 8.13.2 等构建插件也会下载到 Gradle 用户目录。网络受限时这一步不报错、只是长时间没有输出（每个仓库都有连接超时与重试），看起来像"卡住"——**离线环境把 `GRADLE_USER_HOME` 指到已经暖过的缓存目录，并加 `--offline`**：
 
 ```bash
-gradle assembleDebug           # 等价，跳过 wrapper 下载
+export JAVA_HOME=$PWD/.toolchain/jdk/jdk-17.0.2
+export GRADLE_USER_HOME=$PWD/.toolchain/gradle-home   # 本机暖过的缓存（AGP 8.13.2 + 分发 + 依赖）
+./gradlew --offline assembleDebug
 ```
 
-> 命令行构建需要 `ANDROID_HOME`（或 `local.properties` 里的 `sdk.dir`）与 `JAVA_HOME` 指向 JDK 17。
+> 命令行构建需要 `ANDROID_HOME`（或 `local.properties` 里的 `sdk.dir`）与 `JAVA_HOME` 指向 JDK 17。`GRADLE_USER_HOME` 不设时会用 `~/.gradle`——若那份缓存里没有 AGP 8.13.2，构建就会转去联网解析，这是本机"编译要等好几分钟"的常见原因。`.toolchain/` 不进版本库：换机器或清过缓存后，第一次构建需要联网把分发与依赖拉全。
 
-## 桌面回归测试
+## 测试
 
-七套测试都不需要设备，用桌面 JVM 直接跑。除 EmuTest 外，其余用 `android.jar` 作编译桩（只为类加载，不调用桩方法）。CI 的发布流水线会在打包前跑全七套。
-
-> `android.jar` 要同时出现在**编译**与**运行**两个 `-cp` 里：运行期 `ImportTest` / `RegistryTest` 会加载 `org.json.*`、`KbdTest` 会加载 `TerminalView` 里的静态方法，缺了就是 `NoClassDefFoundError`。桩方法只要不被调用就不会抛 `Stub!`。
-
-**终端仿真器**（纯 Java，无依赖）：
-
-```bash
-javac -encoding UTF-8 -sourcepath app/src/main/java -d /tmp/etest \
-      app/src/main/java/dev/dualterm/term/TerminalEmulator.java tools/EmuTest.java
-java -cp /tmp/etest EmuTest      # 全部通过时打印 ALL PASS
-```
-
-覆盖 DEC 画线字符集、延迟换行、DECAWM、CJK 占位、DECSCUSR、鼠标序列、焦点上报、备用屏 scrollback 隔离、SO/SI、CPR、resize（顶裁/底回填/scrollback 保留/宽字符跨界/缩高再复原幂等/仍折行时按新宽度重分割）、DECALN、`ESC % G` 参数字节吞除、DECSTR、DECOM 原点模式、SGR 冒号真彩、modifyOtherKeys 不当 SGR、制表位（HTS/TBC）、组合字符、DCH 宽字符修复、BCE、选区取文本（软换行拼行 / 填充剥除 / 宽字符收拢 / 全局行号）、长按选词的词边界（空白 / 标点 / 宽字符逐字 / 跨软换行）与无障碍逻辑行文本（wrapped 拼接 / 续行标记 / 空白行）。修改仿真器后先跑这一套，再上真机看 vim。
-
-**tar/OCI 解包**（`tools/TarTest.java`）：
-
-```bash
-javac -encoding UTF-8 -cp $ANDROID_HOME/platforms/android-36/android.jar \
-      -sourcepath app/src/main/java -d /tmp/tt tools/TarTest.java
-java -cp "/tmp/tt:$ANDROID_HOME/platforms/android-36/android.jar" TarTest
-```
-
-覆盖 `..` 穿越拒绝、`.wh.`/opq 白化、pax 与 GNU 长文件名、ustar prefix 拼接、硬链接与绝对符号链接实体化退路、目录与文件互相顶替、gzip 自动识别。
-
-> **平台差异（v3.10.0 的教训）**：Windows 无法创建符号链接，TarTest 里两条符号链接用例会 SKIP、走实体化退路，本地全绿不代表 Linux / 真机正确——CI 首次失败正是这样被掩盖的。改动解包、符号链接、权限相关逻辑后，必须在真 Linux（CI 或容器）再跑一次 TarTest，不能只看 Windows 的结果。
-
-**镜像导入**（`tools/ImportTest.java`，同款跑法）：`detectArch` 的 ELF 架构识别，`pickRef` 的镜像名闸门（恶意 RepoTags 白名单拒绝）。整包 `importArchive` 依赖 Context 与真 `org.json` 实现，仍需真机验证。
-
-**Hub 拉取**（`tools/RegistryTest.java`，同款跑法）：`RegistryPuller` 的纯逻辑部分——`parseRef`（library 前缀补全/剥离、tag 归一化、digest 拒绝、`validImageRef` 闸门）、`platformMatches`（ABI × architecture/variant 匹配表）、`platformProblem`（单 manifest 的 config 自查：缺字段放行、架构不符时给出可读结论）、`layerKind`/`rejectReason`（gzip 收、zstd / nondistributable 拒）、`normalizeMirror`（换源归一化：补协议/剥尾斜杠与 /v2、非法拒绝）、`realmParam`（WWW-Authenticate 参数摘取，Hub/1ms/daocloud 实样）。JSON 解析与流下载依赖 Context，留真机验证（已过，见 pull-registry.md）。
-
-**注入链**（`tools/SecTest.java`，同款跑法）：`shQuote` 转义还原、`checkSafeName`、恶意 RepoTags 拒绝、`dockerVolumeArg`、`su -c` 拼装层拦截。
-
-**端口声明**（`tools/PortsTest.java`，同款跑法）：`-p` 写法解析（同端口直通、重映射识别、udp / 范围 / IPv6 / 越界拒绝）与提示文案。
-
-**辅助键盘**（`tools/KbdTest.java`，同款跑法）：自定义键步骤序列的纯逻辑——`StepMode` 六种模式（文本 / ^X / ESC / 字节 / 回车 / 延迟）的值校验、规范化、字节变换与自动标签，含「回车模式校验误落文本分支致对话框卡死」的历史 bug 锁定；`KbdLayout.visibleCustomRows` 的行数上限算术（0 / 上限 / 不限 / 边界）。改步骤语义或行数算术必须补用例。
-
-**UI 渲染实测**（`tools/verify_spinner.py`，需真机）：不是桌面回归——靠 adb 逐模式展开下拉、dump 文本、统计截图像素，验证大字体等环境下控件确实可见。改了自绘/系统控件的排版后手动跑一次。
-
-**渲染性能基线**（`tools/Perf.java`，不是回归、不进 CI）：
-
-```bash
-JAVA_HOME=.toolchain/jdk/jdk-17.0.2
-rm -rf build/perf && mkdir -p build/perf
-"$JAVA_HOME/bin/javac" -encoding UTF-8 -sourcepath app/src/main/java \
-    -d "$(cygpath -w $PWD/build/perf)" \
-    app/src/main/java/dev/dualterm/term/TerminalEmulator.java tools/Perf.java
-"$JAVA_HOME/bin/java" -Xmx1g -cp "$(cygpath -w $PWD/build/perf)" Perf
-```
-
-输出解析吞吐、宽度重排耗时、每帧逐格算术、scrollback 常驻内存。改了 `append` /
-`resize` / `reflow` / 行存储结构后跑一次并更新 `docs/dev/performance.md`。
-真机帧耗时用 `adb shell dumpsys gfxinfo dev.dualterm.debug framestats`，取
-`issueDrawCommandsStart − drawStart`（即 `onDraw` 加排版）。
+桌面回归八套、真机冒烟与人工手测的分工、跑法与结果归档，统一在 [testing.md](testing.md)。
+发布流水线在打包前会跑全八套桌面回归，任一失败即中止。
 
 ## 发布
 
@@ -109,8 +60,13 @@ git push origin v3.6.0
 1. 用 `scripts/fetch-runtime.sh` 拉三个 ABI 的 proot 运行时（二进制不入库，见
    `.gitignore`；不拉就会产出「能安装、但容器模式一进就报缺运行时」的包）。
    rootfs 不进包，镜像由用户在应用内 `docker pull` / 导入 tar 获取
-2. 跑七套桌面回归：EmuTest / TarTest / ImportTest / RegistryTest / SecTest / PortsTest / KbdTest
-3. `assembleRelease`，产物重命名为 `dualterm-<版本>.apk` 并附 `SHA256SUMS`
+2. 跑八套桌面回归：EmuTest / TarTest / ImportTest / RegistryTest / SecTest / PortsTest /
+   KbdTest / CfgTest
+3. `assembleRelease`，产物重命名为 `dualterm-<版本>.apk`，并附 `SHA256SUMS` 与
+   `BUILDINFO.txt`（由 `tools/make-buildinfo.sh` 生成：commit / tag / worktree 是否干净 /
+   JDK / Gradle / platform / build-tools / NDK / APK 摘要 / 三个 ABI 的 proot 指纹）。
+   审核方与半年后的自己都要用它确认「这份 APK 的出处」；worktree 为 dirty 时说明
+   同一 commit 也无法复现
 4. 校验 APK 内三个 ABI 的 `libproot.so` 都在，缺失即失败（rootfs 不进包，不校验）；
    并用 `tools/check_16k_align.py` 校验 64 位 so 的 `PT_LOAD` 16KB 页对齐，不合格即失败
 
@@ -118,7 +74,7 @@ Release 说明由流水线按 tag 区间生成（`上一个 tag..本次 tag` 的
 
 **版本号**：tag `v3.6.0` → `versionName 3.6.0`、`versionCode 30600`（major×10000 + minor×100 + patch，单调递增，可覆盖升级）。
 
-**签名**：仓库内的 `keystore/dualterm-test.jks` 是**测试签名**——等同 debug key，口令即 `dualterm`，公开可查，**不构成任何身份保证**。它只在没有配置 Secrets 的构建里兜底（本地随手出包、fork 后跑 CI）；正式发布使用维护者私钥。
+**签名**：仓库内的 `keystore/dualterm-test.jks` 是**测试签名**——等同 debug key，口令即 `dualterm`，公开可查，**不构成任何身份保证**。它只在没有配置 Secrets 的构建里兜底（本地随手出包、fork 后跑 CI）；正式发布使用维护者私钥。**任何对外分发的包都不得使用它**——包括交给第三方仓库的构建产物。
 
 正式签名通过四个 Secrets 注入，2026-11-17 起生效：
 

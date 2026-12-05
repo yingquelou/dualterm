@@ -124,6 +124,53 @@ public final class Containers {
         return new File(new File(imagesDir(ctx), dirName(ref)), "rootfs");
     }
 
+    /** 镜像目录（rootfs 的上一层，放下 config.txt 这类元数据）。 */
+    public static File imageDir(Context ctx, String ref) {
+        return new File(imagesDir(ctx), dirName(ref));
+    }
+
+    /* -------------------- 启动配置 -------------------- */
+
+    private static String cfgKey(String name) {
+        return "start_cfg_" + name;
+    }
+
+    /** 容器的启动配置；没配过返回默认（登录 shell）。 */
+    public static StartConfig startConfig(Context ctx, String name) {
+        String raw = prefs(ctx).getString(cfgKey(name), "");
+        return StartConfig.parse(raw);
+    }
+
+    /** 写启动配置；默认形态等价于清除（列表里就不留垃圾键）。 */
+    public static void setStartConfig(Context ctx, String name, StartConfig cfg) {
+        if (cfg == null || cfg.isDefault()) {
+            prefs(ctx).edit().remove(cfgKey(name)).apply();
+        } else {
+            prefs(ctx).edit().putString(cfgKey(name), cfg.serialize()).apply();
+        }
+    }
+
+    /** 镜像的启动字段（Entrypoint / Cmd / WorkingDir / Env）；没采集到返回 {@link ImageConfig#EMPTY}。 */
+    public static ImageConfig imageConfig(Context ctx, String ref) {
+        File f = new File(imageDir(ctx, normalizeImage(ref)), "config.txt");
+        if (!f.isFile()) {
+            return ImageConfig.EMPTY;
+        }
+        try {
+            return ImageConfig.parse(new String(Files.readAllBytes(f.toPath()), "UTF-8"));
+        } catch (Exception e) {
+            // 读不出来就当镜像没写：这是可选信息，不该阻断启动
+            return ImageConfig.EMPTY;
+        }
+    }
+
+    public static void saveImageConfig(Context ctx, String ref, ImageConfig cfg) {
+        if (cfg == null) {
+            return;
+        }
+        writeText(new File(imageDir(ctx, normalizeImage(ref)), "config.txt"), cfg.serialize());
+    }
+
     /* -------------------- 存储 -------------------- */
 
     private static SharedPreferences prefs(Context ctx) {
@@ -459,6 +506,9 @@ public final class Containers {
         }
         writeItems(ctx, list);
         RUNNING.remove(name);
+        // 启动配置跟着容器走：删了容器留着配置，同名重建会继承一个用户已经忘掉的
+        // 启动命令，那种「重建后行为变了」最难查
+        prefs(ctx).edit().remove(cfgKey(name)).apply();
         // 同名重建不该继承旧容器声明的端口
         Ports.clear(ctx, name);
         if (name.equals(activeName(ctx))) {
