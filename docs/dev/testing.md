@@ -87,8 +87,8 @@ udp / 范围 / IPv6 / 越界拒绝）与提示文案。
 **容器启动配置、粘贴判定与绑定合并**（`tools/CfgTest.java`，同款跑法）：`StartConfig` 的序列化往返
 （含引号、换行、制表符）、环境变量的合法性检查与注释跳过、`LaunchCommand` 的三层
 环境变量顺序与三种命令形态、`Tz` 的 POSIX 反号与「有 tzdata 用区名」分支、
-`ImageConfig` 的存取与 shell-form 不拆词。启动参数错了在真机上表现为「容器能起但
-行为不对」，排查一轮要几分钟，这里 91 条断言钉住。除启动配置与时区外，还覆盖
+`ImageConfig` 的存取（含 LABEL / 声明端口 / 声明用户三项元信息的往返、CRLF 文件里 `\r` 的容忍，以及 shell-form 不拆词）。启动参数错了在真机上表现为「容器能起但
+行为不对」，排查一轮要几分钟，这里 100 条断言钉住。除启动配置与时区外，还覆盖
 `PasteSanitize.isMultilineBlock`（多行块 vs 单个回车）、`Volumes.merge`（专属覆盖同目标
 全局项、顺序）、`PendingRestart` 的编码/去重/作用域分类，以及 `appliesNow`（「应用并重启」
 在当前模式下吃哪几条、留哪几条）。

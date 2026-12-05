@@ -36,6 +36,18 @@ proot --kill-on-exit --link2symlink -0 -r <rootfs> \
 `Config`（docker save）或 `config.digest`（OCI）。存的是一份四行文本而不是 JSON，
 读回来时不依赖 `org.json`（桌面回归里它是桩）。
 
+同一份文件里还有三项**只展示不执行**的声明：`label`（LABEL，按 key 排序后存——
+JSON 对象的顺序不保证，不排序会让同一镜像两次导入的标签顺序不一样）、`exposed`
+（ExposedPorts）、`user`。它们在 proot 后端没有可执行的语义（恒 uid 0、无独立网络
+栈、无端口映射），所以不进启动参数；但 LABEL 是识别镜像来源 / 版本 / 许可证的唯一
+线索，ExposedPorts 在「为什么端口连不上」时第一个被想到，全都不显示只会把人赶去
+翻宿主的 config.json。属性页把它们列在「只读」段，每条都写上「本应用不做/恒以…」，
+把「声明」与「生效」分开写。
+
+**行尾必须是 LF**。`parse()` 会吃掉每行末尾的 `\r`——CRLF 文件会让 `\r` 粘在
+entrypoint 尾巴上，容器启动报 `env: can't execute '/docker-entrypoint.sh': No such
+file or directory` 并退 127，报错里看不出任何「行尾符」的线索（真机上排查过一轮）。
+
 `-0` 是假 root（容器内 `uid=0`）；`--link2symlink` 让 `apk` 的硬链接在 SELinux 下也能通过。
 
 登录 shell 按标准语义取自 rootfs 的 `/etc/passwd`（root 条目第 7 字段）：
@@ -154,6 +166,7 @@ shell 域（`/data/local/tmp`）也被拒——是域级策略而非目录/文�
 | 时区 | `Tz.forContainer(rootfs, …)`，就是启动时会注入的那个值 |
 | 固定挂载 | `ProotRuntime` 里那几条 `-b` 的字面值（`/root`→容器 home、`/tmp`→全局 tmp、`/dev /proc /sys`、`/sdcard`） |
 | 镜像声明的启动命令 / 工作目录 / 环境变量 | `images/<镜像>/config.txt` → `ImageConfig` |
+| 镜像标签 / 声明端口 / 声明运行用户 | 同上，`ImageConfig.labels / exposed / user`；只展示不执行，每行都写出「本应用不用它」，标签最多铺 10 行 |
 | 架构 | `ImageImporter.detectArch` + `Containers.archProblem`（不一致时把「会 SIGBUS」写出来） |
 | 绑定条数 | `Volumes.list(ctx, name)` 与 `Volumes.list(ctx)` 现读，对话框关闭后回写这一行 |
 
