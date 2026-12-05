@@ -734,6 +734,74 @@ ${PS1} `），把我们设的值覆盖成了空 `HOSTNAME` 打头；而 `Shells`
 更小」，代价是改 emulator 写入端、维护脏行集；后者要把一帧的锁内时间换成一帧一次
 42×38×13B 拷贝。两者都在当前预算内不划算，记在这里等真有掉帧证据再说。
 
+## 二十三、GitHub Pages 站点与实机截图 —— 已完成（2026-12-05）
+
+`site/` 是一页静态站（`index.html` + `style.css` + `logo.svg` + 两张截图 + `og.png`），
+由 `.github/workflows/pages.yml` 在 `site/**` 变化时发布。三条取舍：
+
+1. **不搬文档**。10 篇 markdown 留在仓库由 GitHub 渲染，站点只做介绍、下载与导航，
+   文档保持单一事实源；否则要么引 Jekyll 主题，要么自己维护 md 转换器。
+2. **示意区用实机截图，不再用 HTML 复刻界面**。复刻版虽然任意分辨率都清晰，但它只是
+   示意；真机图更有说服力。截图取自 Redmi（Android 12，1080×2340，13sp / 50×46），
+   裁掉系统状态栏与导航条，只留应用界面；提示符临时用 `PS1='~ $ '` 覆盖，避免把
+   `dev.dualterm` 的包路径带进宣传图。
+3. **图片用 WebP，900px 宽**。PNG 缩放到 900 宽反而涨到 340KB（重采样增加了颜色数），
+   原尺寸 PNG 是 201KB；WebP q88 只要 87KB / 65KB，2 倍于展示宽度，文字仍锐利。
+   两张都不加 `loading=lazy`（`decoding="async"` 会让首帧解码未完成就出图），
+   合计 152KB，一次性取回。
+
+`og.png`（1200×630）用 Pillow 合成：左侧标题与三行说明，右侧嵌入本地模式截图。
+中日韩文字必须用中文字体（等宽 `consola.ttf` 缺中文，会渲染成方块）。
+
+页面总量 169KB（HTML 9KB + CSS 6KB + 图 152KB + SVG），无外部字体、无 CDN、无 JS。
+`pages.yml` 构建时从 `build.gradle` 取版本号注入 `__VERSION__`，并校验所有本地资源
+存在才发布。
+
+## 二十四、PRoot 的替代方案评估 —— 不换（2026-12-05）
+
+问题不是「proot 好不好」，而是「在无 root、`targetSdk 36`、要跑任意 arm64 OCI 镜像
+这三个前提下，有没有第二条路」。候选按机制分四类查下来：**没有替代品，只有改进空间。**
+
+1. **命名空间 / chroot（bwrap、unshare、nsjail、真 chroot）—— 内核层就不给。**
+   通用内核（GKI）的 defconfig 里 `CONFIG_USER_NS` 保持默认 `n`，PID 命名空间也常被
+   裁掉；应用的 bionic seccomp 过滤器还拦 `mount`/`pivot_root`/`chroot`。所以
+   `unshare -U` 返回的是 `EINVAL`（没编进来），不是「权限不够」。这也解释了
+   Docker 后端为什么注定实验性：dockerd 要 unshare、写 cgroup、overlay mount，
+   三样都拿不到——问题在内核，不在 proot。root 下 `su` 派生的进程一般不再受应用的
+   seccomp 约束，能 mount/chroot，但 PID/NET 命名空间仍是内核没编，dockerd 照样起不来。
+2. **虚拟机（AVF/pKVM，Android 16 的 Linux Terminal 走这条）—— API 不给第三方。**
+   `VirtualMachineManager` 是 `@SystemApi` + `MANAGE_VIRTUAL_MACHINE`：Android 14 只给
+   特权应用、15 起给预装应用，`adb pm grant` 仅限开发调试。普通 APK 拿不到。
+3. **全指令翻译（QEMU user、box64/FEX、UML）—— 解决的是架构，不是路径。**
+   它们让 x86 二进制在 arm64 上跑，但「镜像里的 `/bin/sh` 指向哪儿」一点没解决，
+   还得叠 proot；而 5–20× 减速与每架构 10MB+ 的翻译器，与 0.55MB / 零依赖的取向
+   正面冲突。只对「x86-only 镜像不可用」这一条限制有意义，属可选插件，不是替代。
+4. **用户态路径重写**：
+   - `fakechroot` / `LD_PRELOAD` 只拦 libc 调用，静态链接与 Go/Rust 直接 syscall 的
+     二进制立刻穿帮；现在 proot 的 loader 能跑任意 ELF，换过去是倒退。Termux 的
+     `termux-exec` 注入 `LD_PRELOAD` 与 proot 打架（容器的 loader 去加载宿主的
+     preload 库，`execve` 直接失败）已有公开记录。
+   - Termux 式可重定位 prefix（自带用户态、路径按 `$PREFIX` 编死）：性能最好（零
+     ptrace），但要么自建包仓库与构建流水线，要么只能跑「按这个 prefix 编出来的包」，
+     与「任意 OCI 镜像」的产品定义冲突——换它等于换产品，不是换实现。
+5. **更精细的拦截（seccomp user notification 只拦路径类 syscall）**：理念上优于
+   「每个 syscall 停一次 ptrace」，但要把路径翻译层整个重写，工程量按月计，还受内核
+   版本与厂商 seccomp 策略影响。研究项目，不是产品路线。
+
+**结论**：proot 不是最优解，是约束下的唯一解。该做的三件事都不是「换」：
+
+- **拥有它**：自建 proot（见 [distribution.md](distribution.md) 方案 B），把从 `.deb`
+  拆出来的 4 个 blob 变成自己的产物，顺带解掉 F-Droid 卡点与 GPL 归属问题；
+- **量它**：seccomp 加速保持默认开启（没有设 `PROOT_NO_SECCOMP=1`），
+  `--link2symlink`、`--kill-on-exit`、`-0` 都已就位；开销集中在 fork/exec 与大量
+  open/stat，是 ptrace 的固有成本，调参空间很小；
+- **说清它**：`limitations.md` 已写明非内核级隔离、共享网络栈，这条边界不会因为
+  换实现而改变。
+
+**没做的**：root 下的 chroot 快路径。技术上可行（`su` 子进程能 mount），但会打破
+「不做内核级隔离」的取向，多一套分支与支持面，收益只在已 root 的设备上；缓做，
+等有真实的性能投诉再说。
+
 ## 硬约束（后续任何条目开工前先对一遍）
 
 1. **第三方依赖的准入门槛是「深度使用」，不是「广泛使用」**：库本身要极广泛

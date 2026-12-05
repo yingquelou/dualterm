@@ -27,6 +27,7 @@ Android 终端模拟器。一个 APK 提供两种会话模式：
 
 从 [Releases](https://github.com/yingquelou/dualterm/releases) 下载 `dualterm-<版本>.apk`，
 或从项目主页 [yingquelou.github.io/dualterm](https://yingquelou.github.io/dualterm/) 进入。
+装了 Obtainium 的话，直接把本仓库地址加进去即可跟随 Releases 自动更新。
 
 发布包的签名方式见 [docs/dev/building.md](docs/dev/building.md#发布)。覆盖安装要求与已装版本同签名，debug 包与本工程 Release 包互装需先卸载。
 
@@ -60,6 +61,8 @@ powershell -ExecutionPolicy Bypass -File scripts\fetch-runtime.ps1   # Windows
 |---|---|
 | [docs/dev/internals.md](docs/dev/internals.md) | 工程结构、PTY 与仿真器实现、xterm 对齐记录、容器启动前提、远程调试入口 |
 | [docs/dev/building.md](docs/dev/building.md) | 构建环境、七套桌面回归、发布流水线与签名 |
+| [docs/dev/distribution.md](docs/dev/distribution.md) | 分发渠道评估：F-Droid、IzzyOnDroid、Google Play 及其它渠道的取舍 |
+| [docs/dev/scope.md](docs/dev/scope.md) | 实现边界：三条不可让渡特质、边界外的清单与翻案条件 |
 | [docs/dev/roadmap.md](docs/dev/roadmap.md) | 后续开发的取舍评估：候选功能的边界、成本与不做/缓做的理由 |
 | [docs/dev/verification.md](docs/dev/verification.md) | 实机验证记录 |
 | [docs/dev/pull-registry.md](docs/dev/pull-registry.md) | docker pull 泛化与镜像源设计定稿 |
@@ -74,4 +77,5 @@ powershell -ExecutionPolicy Bypass -File scripts\fetch-runtime.ps1   # Windows
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。
+MIT，见 [LICENSE](LICENSE)。APK 内置的 PRoot / talloc / libandroid-shmem 按各自许可证
+分发，来源与改动点见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
