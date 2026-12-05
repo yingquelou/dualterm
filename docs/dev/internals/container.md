@@ -107,6 +107,51 @@ shell 域（`/data/local/tmp`）也被拒——是域级策略而非目录/文�
   面板开着时列表要当场多一行、大小不能停在「…」。（初版漏了这个回调，实测发现
   要重开面板才看得到新镜像。）
 
+## 绑定目录：两级合并
+
+`Volumes` 有全局（`volumes`）与容器专属（`volumes_<名>`）两份，启动时
+`Volumes.effective(ctx, name)` 合并：全局在前、专属在后，**同目标路径的全局项被
+专属项顶掉并剔除**（proot 后写的 `-b` 覆盖先写的，提前剔除是为了不让日志里出现
+两条看起来都在生效的挂载）。合并逻辑是纯函数 `Volumes.merge(global, own)`，
+`tools/CfgTest.java` 覆盖。
+
+两个运行时都取 `effective()`：PRoot 把它翻成 `-b`，Docker 后端翻成 `-v`。
+控制台 `docker run -v` 写的是**该容器**的专属列表——docker 语义里 `-v` 是单次运行的
+挂载，写进全局会让所有容器下次启动都多一条。
+
+宿主路径不存在的那条在启动时被跳过（否则 proot 以 `can't bind` 直接退出），列表里
+用 ⚠ 标原因（不存在 / 不是目录 / 应用无权读取）。
+
+## 配置的生效时机
+
+会改变容器进程行为的配置（绑定目录、启动配置、运行时、Root Shell）**保存时不重启
+任何会话**，只写进 `util/PendingRestart`：一行一条 `作用域<TAB>标签`，作用域是
+`local` / `container:*` / `container:<名>`。
+
+- 状态行（`MainActivity.updateStatus`）每次都追加「待应用 N」——这是用户唯一能随时
+  看见「我刚改的到底生效没有」的地方；
+- 菜单「会话」组顶部出现「应用变更并重启（N 项）」，点开逐条列出，一次重启吃下；
+- 应用时只重启受影响的当前会话，其余容器本就「下次启动才用新配置」，随标记一起清掉。
+
+删除 / 重建容器是例外：那两个操作本来就要停掉它。
+
+## 属性页的数据来源
+
+`ui/ContainerDetail` 只装配视图，数据全部现读：
+
+| 属性 | 来源 |
+|---|---|
+| 登录 shell | rootfs 的 `/etc/passwd` → `Containers.loginShellFromPasswd`，并检查该 shell 是否真的在 rootfs 里 |
+| 时区 | `Tz.forContainer(rootfs, …)`，就是启动时会注入的那个值 |
+| 固定挂载 | `ProotRuntime` 里那几条 `-b` 的字面值（`/root`→容器 home、`/tmp`→全局 tmp、`/dev /proc /sys`、`/sdcard`） |
+| 镜像声明的启动命令 / 工作目录 / 环境变量 | `images/<镜像>/config.txt` → `ImageConfig` |
+| 架构 | `ImageImporter.detectArch` + `Containers.archProblem`（不一致时把「会 SIGBUS」写出来） |
+| 绑定条数 | `Volumes.list(ctx, name)` 与 `Volumes.list(ctx)` 现读，对话框关闭后回写这一行 |
+
+只读 / 可写是按「这个值属不属于用户设定」分的，不是按「能不能改代码实现」：
+镜像是只读模板，所以它的「可写」段只写一句事实而不是留空；容器改名要动目录、
+注册表与 tab 绑定，属迁移而非字段编辑，暂不做（见 limitations）。
+
 ## 容器内为什么不提供 docker 命令
 
 曾试过在每个容器的 `/usr/local/bin/docker` 放转发脚本，靠绑定目录加文件信箱把

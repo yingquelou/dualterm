@@ -84,11 +84,13 @@ JSON 解析与流下载依赖 Context，留真机验证（已过，见 [pull-reg
 **端口声明**（`tools/PortsTest.java`，同款跑法）：`-p` 写法解析（同端口直通、重映射识别、
 udp / 范围 / IPv6 / 越界拒绝）与提示文案。
 
-**容器启动配置**（`tools/CfgTest.java`，同款跑法）：`StartConfig` 的序列化往返
+**容器启动配置、粘贴判定与绑定合并**（`tools/CfgTest.java`，同款跑法）：`StartConfig` 的序列化往返
 （含引号、换行、制表符）、环境变量的合法性检查与注释跳过、`LaunchCommand` 的三层
 环境变量顺序与三种命令形态、`Tz` 的 POSIX 反号与「有 tzdata 用区名」分支、
 `ImageConfig` 的存取与 shell-form 不拆词。启动参数错了在真机上表现为「容器能起但
-行为不对」，排查一轮要几分钟，这里 49 条断言钉住。
+行为不对」，排查一轮要几分钟，这里 80 条断言钉住。除启动配置与时区外，还覆盖
+`PasteSanitize.isMultilineBlock`（多行块 vs 单个回车）、`Volumes.merge`（专属覆盖同目标
+全局项、顺序）、`PendingRestart` 的编码/去重/作用域分类。
 
 **辅助键盘**（`tools/KbdTest.java`，同款跑法）：自定义键步骤序列的纯逻辑——`StepMode`
 六种模式（文本 / ^X / ESC / 字节 / 回车 / 延迟）的值校验、规范化、字节变换与自动标签，

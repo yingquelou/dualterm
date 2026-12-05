@@ -231,6 +231,30 @@ vim `"+y`、tmux copy-mode 靠它把文本写进系统剪贴板。实现分三�
 
 已知边界：软换行折开的一行在缓冲区里是两行，跨折行点的匹配找不到——与 xterm 一致。
 
+## 粘贴：一个出口，四个入口
+
+`TerminalView.pasteText` 是所有粘贴的唯一出口，输入来自四条路：
+
+| 入口 | 怎么到这里 |
+|---|---|
+| 菜单「屏幕内容 → 粘贴」 | `MainActivity.paste()` 读系统剪贴板后调 `pasteText` |
+| `Ctrl+Shift+V` / `Shift+Insert` / 物理 `KEYCODE_PASTE` | `handleKeyCode → pasteFromClipboard → pasteText` |
+| 输入法浮动条的「粘贴」 | `performContextMenuAction(android.R.id.paste)` 自己读剪贴板，不再交基类 |
+| 输入法提交的多行文本 | `commitText` 里先用 `PasteSanitize.isMultilineBlock` 判形态 |
+
+判定只有一条：净化后存在**不在末尾**的换行。`"a\nb"` 是粘贴（走确认/括号包装），
+`"a\n"` 是「打了一个字 + 回车」（直写 PTY）。这个区分不能更宽——宽一点每按一次
+回车都会弹框；也不能更窄——窄一点就回到「同一段剪贴板换个入口行为不同」的旧问题
+（真机复现：菜单粘贴不执行、输入法粘贴逐行执行）。
+
+`doPaste` 负责最后一步：程序开着 DECSET 2004 就把内容包进 `ESC[200~ … ESC[201~`，
+否则原样写入；写完弃选区（xterm key press discards selection），再报「已粘贴 N 个字符」。
+提示放在这里而不是入口处，是为了不让「确认框弹出但用户取消」时留下谎报。
+
+**已知边界**：分多次 `commitText` 提交的输入法（每次一行）与手敲在字节层面无法区分，
+那种输入法下逐行提交的内容不会被识别成一次粘贴。主流输入法一次提交整段剪贴板，
+这条边界只影响极少数。
+
 ## 全屏程序依赖的能力
 
 vim 一类全屏程序需要下列终端能力，均已实现：
