@@ -256,8 +256,14 @@ public final class ContainerSheet {
                 .inflate(R.layout.item_container_row, listBox, false);
 
         boolean active = item.name.equals(Containers.activeName(activity));
-        ((TextView) row.findViewById(R.id.row_title)).setText(
-                (active ? "★ " : "") + item.name);
+        TextView title = row.findViewById(R.id.row_title);
+        title.setText(item.name);
+        // 「哪个容器是当前贴屏的」用强调色 + 加粗，不写 ★ 前缀：星号是符号，
+        // 夹在名字前面既要把文字起点推右一格，还得让人先记住「星=活动」。
+        title.setTextColor(activity.getColor(active ? R.color.accent : R.color.text_primary));
+        if (active) {
+            title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+        }
 
         TextView state = row.findViewById(R.id.row_state);
         state.setText(item.isRunning() ? "运行中" : "已停止");

@@ -48,17 +48,48 @@
                 android:textColor="@color/text_primary"
                 android:textSize="12sp" />
 
-            <TextView
-                android:id="@+id/status"
+            <!--
+              状态行拆成四段：窗口尺寸 / 字号 / pid / 待应用。
+              以前是一个 TextView 拼整串，捏合字号会把 pid 和「待应用」一起
+              重排一遍——四段的变化频率差好几个量级（尺寸随每一帧 resize 变，
+              待应用是几天一次），混在一个 View 里等于每次都为最慢的那个重绘。
+              现在各段独立：值没变的段连 setText 都不调用。
+              分隔符写在段文本里（第一段除外），空段 GONE 不占位。
+            -->
+            <LinearLayout
+                android:id="@+id/status_row"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:ellipsize="middle"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
                 android:paddingLeft="10dp"
-                android:paddingRight="4dp"
-                android:singleLine="true"
-                android:textColor="@color/text_dim"
-                android:textSize="11sp" />
+                android:paddingRight="4dp">
+
+                <TextView
+                    android:id="@+id/status_geom"
+                    style="@style/StatusSegment" />
+
+                <TextView
+                    android:id="@+id/status_font"
+                    style="@style/StatusSegment" />
+
+                <TextView
+                    android:id="@+id/status_pid"
+                    style="@style/StatusSegment" />
+
+                <TextView
+                    android:id="@+id/status_pending"
+                    style="@style/StatusSegment" />
+
+                <!-- 额外消息（退出码等）最长，剩余宽度都给它，放不下就中段省略 -->
+                <TextView
+                    android:id="@+id/status_note"
+                    style="@style/StatusSegment"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:ellipsize="middle" />
+            </LinearLayout>
 
             <!--
               菜单入口：三点是自绘矢量（ic_more_vert），不是字符 `⋮`。

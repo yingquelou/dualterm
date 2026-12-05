@@ -30,8 +30,9 @@ import dev.dualterm.R;
  * <p>图标只有三个、语义靠形状区分（终端窗口 / 箱体 / 层叠），长按补一条文字
  * 提示，不至于「只认图标不认动作」。箱体那个在册容器多于一个时不再是「进活动
  * 容器」，而是先让宿主弹一层选择（见 {@link Host#containerCount()}），长按提示
- * 也跟着改成「先选容器」——图标不变，但说法不能骗人。标签怎么打（● 当前、
- * 已退出、容器名）与「切到哪」仍由宿主提供。
+ * 也跟着改成「先选容器」——图标不变，但说法不能骗人。每行的标签只放事实
+ * （模式、容器名、pid、是否已退出），「哪一行是我现在看的」由 {@link Host#activeIndex()}
+ * 决定，用强调色 + 加粗标出来，不往文本里塞 ● 前缀。
  *
  * <h2>宽度：跟内容，但按屏幕比例封顶</h2>
  * 早先宽度由 {@code setMinimumWidth(230dp)} 加行内 {@code maxWidth} 决定，
@@ -138,9 +139,12 @@ public final class SessionPicker {
         rows.setOrientation(LinearLayout.VERTICAL);
 
         List<String> labels = host.sessionLabels();
+        // 哪个是当前贴屏的：用强调色 + 加粗标，不加符号前缀。行首的 ● 是数据
+        // 编码（宿主拼进标签里），符号本身不承载语义，只是把文字起点推右了三格。
+        final int activeRow = host.activeIndex();
         for (int i = 0; i < labels.size(); i++) {
             final int index = i;
-            TextView row = sessionRow(labels.get(i), maxW);
+            TextView row = sessionRow(labels.get(i), maxW, i == activeRow);
             A11y.asButton(row);
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -268,14 +272,20 @@ public final class SessionPicker {
     /**
      * 会话行：一行一档高，超宽截断。
      *
+     * @param active 当前贴屏的那一行：强调色 + 加粗。不用行首 ● 之类的前缀——
+     *               符号是把状态编码进文本，加粗着色才是排版该干的事
+     *
      * <p>{@code maxWidth} 是「行能长到多宽」的上限（面板宽上限），不是面板目标宽：
      * 短标签时面板就窄，长标签才长到上限并在行内省略。
      */
-    private TextView sessionRow(String text, int maxWidth) {
+    private TextView sessionRow(String text, int maxWidth, boolean active) {
         TextView row = new TextView(activity);
         row.setText(text);
         row.setTextSize(14);
-        row.setTextColor(COLOR_TEXT);
+        row.setTextColor(active ? activity.getColor(R.color.accent) : COLOR_TEXT);
+        if (active) {
+            row.setTypeface(row.getTypeface(), android.graphics.Typeface.BOLD);
+        }
         row.setSingleLine(true);
         row.setEllipsize(TextUtils.TruncateAt.END);
         row.setMaxWidth(maxWidth);

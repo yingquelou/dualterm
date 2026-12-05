@@ -107,7 +107,12 @@ public class MainActivity extends Activity
             new java.util.concurrent.atomic.AtomicInteger();
 
     private TerminalView terminal;
-    private TextView status;
+    /** 状态行的四段：各自独立刷新（见 {@link #setSegment}）。 */
+    private TextView statusGeom;
+    private TextView statusFont;
+    private TextView statusPid;
+    private TextView statusPending;
+    private TextView statusNote;
     private TextView btnMode;
     /** 菜单入口。占位只用到点击/尺寸，具体是 ImageButton（自绘三点）还是别的无所谓。 */
     private View btnMenu;
@@ -213,7 +218,11 @@ public class MainActivity extends Activity
         prefs = getSharedPreferences(PREF, MODE_PRIVATE);
 
         terminal = findViewById(R.id.terminal);
-        status = findViewById(R.id.status);
+        statusGeom = findViewById(R.id.status_geom);
+        statusFont = findViewById(R.id.status_font);
+        statusPid = findViewById(R.id.status_pid);
+        statusPending = findViewById(R.id.status_pending);
+        statusNote = findViewById(R.id.status_note);
         topBar = findViewById(R.id.top_bar);
         btnMode = findViewById(R.id.btn_mode);
         // chip 文本随容器名（以及 root/docker 标记）变长，限宽 + 尾部省略，
@@ -1090,47 +1099,77 @@ public class MainActivity extends Activity
     /**
      * 状态并进顶栏一行（以前是独立的一整行，只为了显示 pid 和行列数）。
      * 全屏时顶栏是收起的，这时额外消息改用 Toast，否则「进程已退出」没人看得见。
+     *
+     * <p>四段各写各的（{@link #setSegment}）：值没变的段不 setText。这一行被改的
+     * 频次差得很远——resize 每帧都可能来、字号每次捏合来一次、pid 一个会话一次、
+     * 「待应用」几天一次。拼整串的话，最频繁的那个会把其它段一起重排。
+     *
+     * <p>文案口径：只写终端自己的几何信息（内容列宽 × 行数、字号、pid）与
+     * 「待应用 N」。模式/容器名不写——左边 chip 本身就是下拉选择器，点开就是
+     * 完整列表，顶栏再写一遍是重复。
      */
     @Override
     public void updateStatus(String extra) {
         TermSession session = terminal.getSession();
-        StringBuilder sb = new StringBuilder();
         if (session != null) {
-            // 状态行只说终端自己的几何信息：行列数、字号、pid。
-            // 模式/容器名不写——左边 chip 本身就是下拉选择器，点开就是完整列表，
-            // 顶栏右侧再写一遍纯属重复。早先试过「按 title 去重」，那是自找麻烦：
-            // title（"容器 · v24"）和 chip 文本是两套字符串，还得为 Docker 的
-            // 「（Docker）」尾巴写规则。不显示就没有重复可去。
             // 列数报「内容列宽」（程序看到的宽度）；行宽大于屏幕时这也提示了可横向拖动
-            sb.append(terminal.getContentCols()).append('x').append(terminal.getGridRows());
+            setSegment(statusGeom, terminal.getContentCols() + "x" + terminal.getGridRows());
             // 字号跟着行列数一起变，捏合时看这里就知道停在几号（用户反馈：光看字猜不出 sp 值）
-            sb.append(" · ").append(terminal.getTextSizeSp()).append("sp");
-            if (session.getPid() > 0) {
-                sb.append(" · ").append(session.getPid());
-            }
-            // extra 通常是「进程已退出，code=…」，别再缀一个重复的「已退出」
-            if (!session.isRunning() && (extra == null || !extra.contains("退出"))) {
-                sb.append(" · 已退出");
-            }
+            setSegment(statusFont, "· " + terminal.getTextSizeSp() + "sp");
+            setSegment(statusPid, session.getPid() > 0 ? "· " + session.getPid() : null);
         } else {
-            sb.append("等待启动");
-        }
-        if (extra != null && !extra.isEmpty()) {
-            sb.append(" · ").append(extra);
-            if (fullscreen) {
-                toast(extra);
-            }
+            setSegment(statusGeom, "等待启动");
+            setSegment(statusFont, null);
+            setSegment(statusPid, null);
         }
         // 改了配置但还没在现行会话上生效时，这一行是唯一的常驻提示：
         // 用户在哪个页面都能看见「还有 N 项没应用」，不用去菜单里翻。
         int pending = PendingRestart.count(this);
-        if (pending > 0) {
-            sb.append(" · 待应用 ").append(pending);
+        setSegment(statusPending, pending > 0 ? "· 待应用 " + pending : null);
+
+        // 末尾的补充消息：extra 通常是「进程已退出，code=…」，别再缀一个重复的「已退出」
+        String note = null;
+        if (session != null && !session.isRunning()
+                && (extra == null || !extra.contains("退出"))) {
+            note = "· 已退出";
         }
-        status.setText(sb.toString());
+        if (extra != null && !extra.isEmpty()) {
+            note = (note == null ? "· " : note + " · ") + extra;
+            if (fullscreen) {
+                toast(extra);
+            }
+        }
+        setSegment(statusNote, note);
         // 会话刚起来时 LaunchSpec 才拿到手（root / docker 标记在里面），
         // 所以 chip 跟着状态一起刷：省得另外找"会话启动完成"的回调点
         updateModeButtons();
+    }
+
+    /**
+     * 给状态行的某一段赋值：空值收起（GONE 不占位），值没变就一次 View 都不碰。
+     *
+     * <p>「值没变就跳过」是这一行唯一的性能要求：它每次 resize、每次捏合、每次
+     * 配置登记都会被调用一次，全部转成 setText 的话，一次捏合字号会让四段（连
+     * 同整行的横滑位置与选中态）都重排。
+     */
+    private static void setSegment(TextView tv, String text) {
+        if (tv == null) {
+            return;
+        }
+        boolean want = text != null && !text.isEmpty();
+        if (!want) {
+            if (tv.getVisibility() != View.GONE) {
+                tv.setVisibility(View.GONE);
+            }
+            return;
+        }
+        if (tv.getVisibility() == View.VISIBLE && text.contentEquals(tv.getText())) {
+            return;
+        }
+        tv.setText(text);
+        if (tv.getVisibility() != View.VISIBLE) {
+            tv.setVisibility(View.VISIBLE);
+        }
     }
 
     private void showOverlay(String message) {
@@ -1290,13 +1329,13 @@ public class MainActivity extends Activity
             @Override
             public java.util.List<String> sessionLabels() {
                 java.util.List<String> labels = new java.util.ArrayList<>();
-                // ● = 当前贴屏的，点击直接切换（不杀任何会话）
-                for (java.util.Map.Entry<String, Tab> e : tabs.entrySet()) {
-                    Tab t = e.getValue();
-                    String label = (MODE_LOCAL.equals(t.mode) ? "本地" : "容器 · " + t.container)
+                // 只有文案：哪一行是当前贴屏的由 SessionPicker 按 activeIndex()
+                // 用强调色 + 加粗标，不再往标签里塞「● 」前缀——前缀会把每一行的
+                // 文字起点推向右边，用户还得先认出「那个点在说我在哪」。
+                for (Tab t : tabs.values()) {
+                    labels.add((MODE_LOCAL.equals(t.mode) ? "本地" : "容器 · " + t.container)
                             + " · pid " + t.session.getPid()
-                            + (t.session.isRunning() ? "" : "（已退出）");
-                    labels.add(e.getKey().equals(activeTabId) ? "● " + label : "   " + label);
+                            + (t.session.isRunning() ? "" : "（已退出）"));
                 }
                 return labels;
             }

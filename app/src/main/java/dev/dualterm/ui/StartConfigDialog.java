@@ -116,7 +116,7 @@ public final class StartConfigDialog {
                         Containers.setStartConfig(ctx, item.name, StartConfig.DEFAULT);
                         // 只落盘 + 通知调用方；登记「待生效」是调用方的事——
                         // 它还要顺手刷新属性页那一行和状态行，不该由对话框越界去做
-                        toast(activity, "已恢复默认（登录 shell），下次启动该容器生效");
+                        toast(activity, "已恢复默认（登录 shell），登记为待应用");
                         if (onSaved != null) {
                             onSaved.run();
                         }
@@ -155,7 +155,7 @@ public final class StartConfigDialog {
                         StartConfig cfg = new StartConfig(mode, wd, cmdText,
                                 StartConfig.parseEnvBlock(envText));
                         Containers.setStartConfig(ctx, item.name, cfg);
-                        toast(activity, "已保存：" + cfg.describe() + "（下次启动该容器生效）");
+                        toast(activity, "已保存：" + cfg.describe() + "，登记为待应用");
                         if (onSaved != null) {
                             onSaved.run();
                         }

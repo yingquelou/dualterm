@@ -171,14 +171,17 @@ public final class ContainerDialogs {
             final List<String> labels = new java.util.ArrayList<>();
             for (int i = 0; i < own.size(); i++) {
                 String st = Volumes.state(own.get(i));
-                labels.add((st == null ? "✓ " : "⚠ ") + Volumes.label(own.get(i))
-                        + (scoped ? "   · 本容器" : "")
-                        + (st == null ? "" : "  · " + st));
+                // 正常行不加 ✓ 前缀：没有 ⚠ 就是正常，「每条都挂得上」不该逐条播报。
+                // ⚠ 保留——它是这条绑定真的会失败（路径不存在 / 不是目录 / 读不到），
+                // 属于内容而非装饰。
+                labels.add((st == null ? "" : "⚠ " + st + " · ")
+                        + Volumes.label(own.get(i))
+                        + (scoped ? "   · 本容器" : ""));
             }
             for (int i = 0; i < globals.size(); i++) {
                 String st = Volumes.state(globals.get(i));
-                labels.add("· " + Volumes.label(globals.get(i)) + "   · 全局（只读）"
-                        + (st == null ? "" : "  · " + st));
+                labels.add((st == null ? "" : "⚠ " + st + " · ")
+                        + Volumes.label(globals.get(i)) + "   · 全局（只读）");
             }
             builder.setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
                 @Override
