@@ -161,6 +161,7 @@ public final class ContainerDetail {
             // 逐行列出来：这些值会真的进容器的环境，排查「容器里怎么是这个值」时要用
             add("镜像声明的环境变量", String.join("\n", img.env));
         }
+        addImageDeclared(img);
         add("注意", "删除容器会连同 rootfs 一起删掉，容器里装的软件与写的文件都不保留；"
                 + "镜像和宿主绑定目录不受影响。");
 
@@ -184,6 +185,11 @@ public final class ContainerDetail {
                         startRow.setText(Containers.startConfig(activity, item.name).describe());
                         actions.markPending(dev.dualterm.util.PendingRestart.scopeOf(item.name),
                                 "启动配置");
+                        // 绑定目录那一行的尾巴也写着「有改动待应用」，它同样是刚变的
+                        // 状态；不一起刷就会出现「上行说待应用、下行不说」的自相矛盾
+                        if (volumesRow != null) {
+                            volumesRow.setText(volumesText(item));
+                        }
                     }
                 }));
 
@@ -244,6 +250,7 @@ public final class ContainerDetail {
         add("CMD", cfg.cmd.length == 0 ? "未声明" : String.join(" ", cfg.cmd));
         add("工作目录", cfg.workdir.isEmpty() ? "未声明" : cfg.workdir);
         add("环境变量", cfg.env.length == 0 ? "未声明" : String.join("\n", cfg.env));
+        addImageDeclared(cfg);
         add("登录 shell", loginShell(image.rootfs));
         add("来自", "拉取或导入时的名字就是身份；重新拉取同名镜像会覆盖它的 rootfs。");
 
@@ -264,6 +271,47 @@ public final class ContainerDetail {
             remove.setEnabled(false);
             remove.setText("删除镜像（使用中）");
         }
+    }
+
+    /**
+     * 镜像里「有事实、但本应用不执行」的那三项：LABEL / ExposedPorts / User。
+     *
+     * <p>为什么不干脆不显示：LABEL 里的 {@code org.opencontainers.image.*} 是识别
+     * 来源、版本、许可证的唯一线索；ExposedPorts 在「为什么 80 连不上」时第一个被
+     * 想到；User 决定了镜像原生在什么身份下跑。全都不显示，用户只能去宿主上翻
+     * config.json。
+     *
+     * <p>为什么每条都写「本应用不使用」：proot 恒以 uid 0 启动、没有独立网络栈、
+     * 也没有容器级端口映射。只写值不写这句，用户会拿它当生效配置来排障——
+     * 那时候错的不是他的判断，是我们的文案。
+     */
+    private void addImageDeclared(ImageConfig cfg) {
+        if (cfg.labels.length > 0) {
+            add("标签（LABEL）", labelsText(cfg.labels));
+        }
+        if (cfg.exposed.length > 0) {
+            add("声明端口", String.join("、", cfg.exposed)
+                    + "  （镜像声明，本应用不做端口映射：容器与宿主共用网络）");
+        }
+        if (!cfg.user.isEmpty()) {
+            add("声明运行用户", cfg.user
+                    + "  （镜像声明，本应用恒以 uid 0 启动）");
+        }
+    }
+
+    /** 标签最多铺 10 行，其余折成「还有 N 条」——属性页是给人扫的，不是 dump。 */
+    private String labelsText(String[] labels) {
+        if (labels.length <= 10) {
+            return String.join("\n", labels);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 10; i++) {
+            if (i > 0) {
+                sb.append('\n');
+            }
+            sb.append(labels[i]);
+        }
+        return sb.append("\n… 还有 ").append(labels.length - 10).append(" 条").toString();
     }
 
     /**

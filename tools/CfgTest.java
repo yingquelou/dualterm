@@ -209,6 +209,29 @@ public class CfgTest {
         ImageConfig shellForm = new ImageConfig(null, new String[]{"/bin/sh -c echo hi"}, "", null);
         eq("shell form 不拆词", "/bin/sh -c echo hi",
                 String.join(" ", shellForm.command()));
+
+        // 元信息三项（LABEL / 端口 / 用户）：只展示不执行，但必须能往返——
+        // 丢了就是属性页上整段消失，用户无处查镜像来源
+        ImageConfig meta = new ImageConfig(null, null, "", null,
+                new String[]{"org.opencontainers.image.version=1.27.4", "a=b=c"},
+                new String[]{"80/tcp", "443/tcp"}, "nginx");
+        ImageConfig metaBack = ImageConfig.parse(meta.serialize());
+        eq("label 条数", 2, metaBack.labels.length);
+        eq("label 值里带等号", "a=b=c", metaBack.labels[1]);
+        eq("端口", "443/tcp", metaBack.exposed[1]);
+        eq("声明用户", "nginx", metaBack.user);
+        ImageConfig noMeta = ImageConfig.parse(new ImageConfig(null, null, "", null)
+                .serialize());
+        eq("没声明时为空", 0, noMeta.labels.length + noMeta.exposed.length);
+        ok("没声明用户为空", noMeta.user.isEmpty());
+
+        // CRLF 的文件：\r 粘在 entrypoint 尾巴上会让容器起不来（报 No such file），
+        // 而报错完全看不出是行尾符——解析时就得吃掉
+        ImageConfig crlf = ImageConfig.parse(
+                "entrypoint\t/docker-entrypoint.sh\r\ncmd\tnginx\r\nworkdir\t/\r\n");
+        eq("CRLF 的 entrypoint 没有 \\r", "/docker-entrypoint.sh", crlf.entrypoint[0]);
+        eq("CRLF 的 cmd", "nginx", crlf.cmd[0]);
+        eq("CRLF 的 workdir", "/", crlf.workdir);
     }
 
     /* -------------------- 粘贴入口判定 -------------------- */
