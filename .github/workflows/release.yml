@@ -160,6 +160,11 @@ jobs:
           mkdir -p out
           cp app/build/outputs/apk/release/app-release.apk "out/dualterm-$VERSION.apk"
           ( cd out && sha256sum ./*.apk > SHA256SUMS && cat SHA256SUMS )
+          # 构建信息跟着产物走：审核方与半年后的自己都要用它确认「这份 APK 的出处」
+          bash tools/make-buildinfo.sh out/BUILDINFO.txt \
+            "$VERSION" "${{ steps.ver.outputs.code }}" "${{ steps.ver.outputs.tag }}" \
+            "out/dualterm-$VERSION.apk"
+          cat out/BUILDINFO.txt
 
       - name: 上传 artifact
         uses: actions/upload-artifact@v6
@@ -184,7 +189,7 @@ jobs:
             echo "- 系统要求：Android 8.0+（minSdk 26）"
             echo "- 架构：arm64-v8a / armeabi-v7a / x86_64（三套 proot 运行时都打进包里）"
             echo "- 容器镜像不随包分发：首次进容器模式按引导拉取 Alpine 镜像，或导入 docker save / export 的 tar"
-            echo "- 文件：\`dualterm-${VERSION}.apk\`、\`SHA256SUMS\`；校验用 \`sha256sum -c SHA256SUMS\`"
+            echo "- 文件：\`dualterm-${VERSION}.apk\`、\`SHA256SUMS\`、\`BUILDINFO.txt\`；校验用 \`sha256sum -c SHA256SUMS\`"
             echo
             echo "### 变更"
             echo
@@ -215,12 +220,12 @@ jobs:
           set -euo pipefail
           if gh release view "$TAG" > /dev/null 2>&1; then
             # 重跑同版本：补传产物并刷新说明，不新建 Release
-            gh release upload "$TAG" out/dualterm-"$VERSION".apk out/SHA256SUMS --clobber
+            gh release upload "$TAG" out/dualterm-"$VERSION".apk out/SHA256SUMS out/BUILDINFO.txt --clobber
             gh release edit "$TAG" --title "DualTerm $VERSION" --notes-file release-notes.md
           elif git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then
-            gh release create "$TAG" out/dualterm-"$VERSION".apk out/SHA256SUMS \
+            gh release create "$TAG" out/dualterm-"$VERSION".apk out/SHA256SUMS out/BUILDINFO.txt \
               --title "DualTerm $VERSION" --notes-file release-notes.md
           else
-            gh release create "$TAG" out/dualterm-"$VERSION".apk out/SHA256SUMS \
+            gh release create "$TAG" out/dualterm-"$VERSION".apk out/SHA256SUMS out/BUILDINFO.txt \
               --title "DualTerm $VERSION" --target "$GITHUB_SHA" --notes-file release-notes.md
           fi
