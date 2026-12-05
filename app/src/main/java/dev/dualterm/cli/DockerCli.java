@@ -13,6 +13,7 @@ import dev.dualterm.container.ContainerRuntime;
 import dev.dualterm.container.Containers;
 import dev.dualterm.container.ImageImporter;
 import dev.dualterm.container.Ports;
+import dev.dualterm.container.StartConfig;
 import dev.dualterm.container.Volumes;
 
 /**
@@ -175,7 +176,9 @@ public final class DockerCli {
     private static String run(Context ctx, String[] args) throws IOException {
         String name = null;
         String image = null;
+        String workdir = "";
         List<String> cmd = new ArrayList<>();
+        List<String> envs = new ArrayList<>();
         List<String> portSpecs = new ArrayList<>();
         List<String> ignoredFlags = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
@@ -200,6 +203,20 @@ public final class DockerCli {
                 portSpecs.add(a.substring("--publish=".length()));
             } else if (a.startsWith("-p") && a.length() > 2) {
                 portSpecs.add(a.substring(2));
+            } else if ("-e".equals(a) || "--env".equals(a)) {
+                if (i + 1 < args.length) {
+                    envs.add(args[++i]);
+                }
+            } else if (a.startsWith("--env=")) {
+                envs.add(a.substring("--env=".length()));
+            } else if (a.startsWith("-e") && a.length() > 2) {
+                envs.add(a.substring(2));
+            } else if ("-w".equals(a) || "--workdir".equals(a)) {
+                if (i + 1 < args.length) {
+                    workdir = args[++i];
+                }
+            } else if (a.startsWith("--workdir=")) {
+                workdir = a.substring("--workdir=".length());
             } else if (a.startsWith("-")) {
                 // -it / -d / --rm / -e / -w 等：本后端无对应概念，忽略但明确告知
                 ignoredFlags.add(a);
@@ -210,10 +227,16 @@ public final class DockerCli {
             }
         }
         if (image == null) {
-            return "docker: 用法 docker run [--name NAME] [-v 宿主:容器] [-p 端口] IMAGE\n";
+            return "docker: 用法 docker run [--name NAME] [-v 宿主:容器] [-p 端口] "
+                    + "[-e K=V] [-w 目录] IMAGE [命令…]\n";
         }
         if (name == null || name.isEmpty()) {
             name = Containers.suggestName(ctx);
+        }
+        for (String e : envs) {
+            if (!StartConfig.validEnvLine(e)) {
+                return "docker: -e 需要 KEY=VALUE 形式，收到：" + e + "\n";
+            }
         }
 
         // 端口先校验再建容器：重映射在这里就拒掉，比建完再让人对着连不上的端口猜要好
@@ -244,15 +267,55 @@ public final class DockerCli {
             Ports.save(ctx, item.name, mappings);
             sb.append(Ports.hint(mappings));
         }
-        if (!cmd.isEmpty()) {
-            sb.append("提示: 本后端不执行一次性命令，进入容器后手动运行：")
-                    .append(String.join(" ", cmd)).append('\n');
+        // 一次性命令在本后端无处执行（容器不是常驻进程，进入的是终端会话），
+        // 但把它丢掉太浪费：存成该容器的「自定义命令」，以后每次进入就执行它，
+        // 语义与 docker run IMAGE cmd 最接近的那一层就保住了
+        StartConfig startConfig = new StartConfig(
+                cmd.isEmpty() ? StartConfig.MODE_SHELL : StartConfig.MODE_CUSTOM,
+                workdir,
+                cmd.isEmpty() ? "" : shellJoin(cmd),
+                StartConfig.parseEnvBlock(String.join("\n", envs)));
+        Containers.setStartConfig(ctx, item.name, startConfig);
+        if (!startConfig.isDefault()) {
+            sb.append("启动方式已记为：").append(startConfig.describe())
+                    .append("（容器详情 → 启动配置 可改）\n");
         }
         if (!ignoredFlags.isEmpty()) {
             sb.append("提示: 这些参数本后端不支持，已忽略：")
                     .append(String.join(" ", ignoredFlags)).append('\n');
         }
         sb.append("进入容器：容器管理 → 启动并切换（控制台只管增删，不接管终端）\n");
+        return sb.toString();
+    }
+
+    /**
+     * 把 {@code docker run IMAGE a b c} 的位置参数拼回一条 shell 命令行。
+     *
+     * <p>存成一条命令行（而不是 argv 数组）是因为启动时走的是 {@code sh -lc}，
+     * 用户可以在详情页里继续编辑它。代价是要自己补引号：带空格或特殊字符的参数
+     * 不加引号，重放时就会被 sh 拆成两段。
+     */
+    private static String shellJoin(List<String> args) {
+        StringBuilder sb = new StringBuilder();
+        for (String a : args) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            boolean safe = !a.isEmpty();
+            for (int i = 0; i < a.length() && safe; i++) {
+                char c = a.charAt(i);
+                boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                        || (c >= '0' && c <= '9') || "_@%+=:,./-".indexOf(c) >= 0;
+                if (!ok) {
+                    safe = false;
+                }
+            }
+            if (safe) {
+                sb.append(a);
+            } else {
+                sb.append('\'').append(a.replace("'", "'\\''")).append('\'');
+            }
+        }
         return sb.toString();
     }
 
@@ -535,8 +598,9 @@ public final class DockerCli {
                 + "\n"
                 + "容器\n"
                 + "  ps [-a]                  列出容器（-a 含已停止）\n"
-                + "  run [--name N] [-v h:g] [-p 端口] IMAGE\n"
-                + "                           用镜像创建容器（进入：容器管理 → 启动并切换）\n"
+                + "  run [--name N] [-v h:g] [-p 端口] [-e K=V] [-w 目录] IMAGE [命令…]\n"
+                + "                           用镜像创建容器（进入：容器管理 → 启动并切换）；\n"
+                + "                           -e / -w / 命令 记为该容器的启动配置，下次进入生效\n"
                 + "  rm NAME                  删除容器（不动镜像）\n"
                 + "  start / stop NAME        只给提示：启停在 容器管理 里做\n"
                 + "\n"

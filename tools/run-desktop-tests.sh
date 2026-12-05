@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 七套桌面回归，CI 与本地共用一份命令。
+# 八套桌面回归，CI 与本地共用一份命令。
 #
 # 以前这段只写在 release.yml 里，等于「只有打 tag 才验」；push 触发的 CI
 # 要跑同一套，复制一份必然漂移（漏一个测试类就是一次「CI 绿、发版红」）。
@@ -40,8 +40,8 @@ case "$(uname -s)" in
   *) SEP=':' ;;
 esac
 
-# EmuTest 是纯 Java，其余六套需要 android.jar 只为类加载（桩方法不被调用）
-for t in EmuTest SecTest TarTest ImportTest PortsTest RegistryTest KbdTest; do
+# EmuTest 是纯 Java，其余七套需要 android.jar 只为类加载（桩方法不被调用）
+for t in EmuTest SecTest TarTest ImportTest PortsTest RegistryTest KbdTest CfgTest; do
   d="$TMP_ARG/$t"
   mkdir -p "$d"
   echo "== $t =="
@@ -50,4 +50,4 @@ for t in EmuTest SecTest TarTest ImportTest PortsTest RegistryTest KbdTest; do
   java -Dfile.encoding=UTF-8 -cp "$d$SEP$AJ" "$t"
 done
 
-echo "桌面回归：七套全部通过"
+echo "桌面回归：八套全部通过"
