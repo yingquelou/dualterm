@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>双态终端 DualTerm — Android 终端模拟器</title>
+<meta name="description" content="一个 APK，两种会话：Android 原生 shell，与跑在 PRoot 里的 Linux 容器。零第三方依赖，多标签，VT100/xterm 子集，约 550 KB。">
+<meta name="theme-color" content="#101014">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/logo.svg">
+<link rel="stylesheet" href="assets/style.css">
+<meta property="og:type" content="website">
+<meta property="og:title" content="双态终端 DualTerm">
+<meta property="og:description" content="Android 终端模拟器：本地 shell 与 PRoot Linux 容器，一个 APK。零第三方依赖，约 550 KB。">
+<meta property="og:url" content="https://yingquelou.github.io/dualterm/">
+<meta property="og:image" content="https://yingquelou.github.io/dualterm/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="DualTerm 双态终端：本地 shell 与 PRoot Linux 容器">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://yingquelou.github.io/dualterm/assets/og.png">
+</head>
+<body>
+
+<header class="wrap hero">
+  <img class="logo" src="assets/logo.svg" width="64" height="64" alt="">
+  <h1>双态终端<span class="sub">DualTerm</span></h1>
+  <p class="lede">
+    一个 APK，两种会话：Android 自带 <code>/system/bin/sh</code>，
+    和跑在 PRoot 里的独立 Linux 根文件系统。换标签就是换现场。
+  </p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/yingquelou/dualterm/releases/latest">下载 APK</a>
+    <a class="btn" href="https://github.com/yingquelou/dualterm">源码</a>
+  </div>
+  <ul class="meta">
+    <li>__VERSION__</li>
+    <li>约 550 KB</li>
+    <li>Android 8.0+</li>
+    <li>arm64 · armv7 · x86_64</li>
+    <li>MIT</li>
+  </ul>
+</header>
+
+<main>
+
+<section class="wrap">
+  <h2>两种模式，同一个终端</h2>
+  <div class="modes">
+    <article class="mode">
+      <h3>本地</h3>
+      <p class="mode-sub">安装即用</p>
+      <dl>
+        <dt>运行载体</dt><dd>Android 自带 <code>/system/bin/sh</code></dd>
+        <dt>文件系统</dt><dd>应用沙箱，可选 <code>su</code> 提权</dd>
+        <dt>适合</dt><dd>临时排查、跑系统自带命令、快速改文件</dd>
+      </dl>
+    </article>
+    <article class="mode">
+      <h3>容器</h3>
+      <p class="mode-sub">独立 rootfs，假 root</p>
+      <dl>
+        <dt>运行载体</dt><dd>PRoot 用户态路径重定向</dd>
+        <dt>文件系统</dt><dd>独立根目录，可与宿主绑定子目录</dd>
+        <dt>适合</dt><dd>装整套 Linux 工具链、跑服务、试软件包</dd>
+      </dl>
+    </article>
+  </div>
+  <p class="note">
+    容器不是安全边界。PRoot 只做路径重定向，与宿主共内核、共享 <code>/proc</code> 与网络栈，
+    容器内监听的服务对整个系统可见。需要真隔离得靠内核 namespace，多数手机内核没开。
+  </p>
+</section>
+
+<section class="wrap">
+  <h2>做了什么</h2>
+  <div class="grid">
+    <article class="card">
+      <h3>终端仿真</h3>
+      <p>VT100 / xterm 子集：DEC 画线字符集、备用屏、括号粘贴、BCE、组合字符。
+        <code>vim</code>、<code>htop</code>、<code>tmux</code>、<code>less</code> 能正常用。</p>
+    </article>
+    <article class="card">
+      <h3>输入</h3>
+      <p>外接键盘全键映射，含 <code>Ctrl</code>/<code>Alt</code> 组合与 <code>F1</code>–<code>F12</code>。
+        纯触屏时由系统输入法加一条可自定义的快速访问栏顶上。</p>
+    </article>
+    <article class="card">
+      <h3>选与复制</h3>
+      <p>长按按词选中，拖动跨屏扩展，两端手柄微调。软换行会被拼回一行，
+        行尾空白剥掉，和桌面终端的复制语义一致。</p>
+    </article>
+    <article class="card">
+      <h3>宽内容</h3>
+      <p>行宽可配：跟随屏幕、固定列数、或干脆不折行。比屏幕宽时左右拖，
+        长 URL、日志、表格不再被折成一堆。</p>
+    </article>
+    <article class="card">
+      <h3>容器管理</h3>
+      <p>应用内拉取 Alpine，或导入 <code>docker save</code> / <code>export</code> 的归档。
+        创建、启动、停止、删除，外加一套 docker 语法子集的控制台。</p>
+    </article>
+    <article class="card">
+      <h3>多标签与保活</h3>
+      <p>任意多个本地 / 容器会话并行，互不干扰。有活跃会话时以前台服务加唤醒锁维持，
+        切后台不被冻结。</p>
+    </article>
+    <article class="card">
+      <h3>无障碍</h3>
+      <p>终端文本按可见逻辑行暴露为只读节点，续行自动拼接，内容变化节流通知。
+        TalkBack 能读，<code>uiautomator dump</code> 也能读。</p>
+    </article>
+    <article class="card">
+      <h3>剪贴板写入</h3>
+      <p>支持 OSC 52，<code>vim "+y</code> 与 tmux copy-mode 可直写系统剪贴板。
+        默认关闭，仅前台写入，只写不读，单次上限 64 KB。</p>
+    </article>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2>实机截图</h2>
+  <div class="devices">
+    <figure class="device">
+      <a class="shot" href="assets/shot-local.webp" target="_blank" rel="noopener">
+        <img src="assets/shot-local.webp" width="900" height="1834"
+           alt="本地模式终端：文件列表、粗体、下划线、反色块、青色与黄色中文宽字符同屏">
+      </a>
+      <figcaption>本地模式：ANSI 颜色、粗体 / 下划线 / 反色与中文宽字符同屏</figcaption>
+    </figure>
+    <figure class="device">
+      <a class="shot" href="assets/shot-container.webp" target="_blank" rel="noopener">
+        <img src="assets/shot-container.webp" width="900" height="1834"
+           alt="容器模式终端：Alpine 的 cat /etc/os-release 与彩色 ls 输出">
+      </a>
+      <figcaption>容器模式：独立 Alpine rootfs，系统命令与包管理器照常工作</figcaption>
+    </figure>
+  </div>
+  <p class="note">
+    截图取自 Redmi 设备（Android 12，1080×2340，13sp / 50×46）。系统状态栏已裁去。
+    容器里的 <code>apk</code>、<code>apt</code> 等包管理器需要联网，装什么、装多少由你决定，应用本身不预置软件。
+  </p>
+</section>
+
+<section class="wrap">
+  <h2>体量与依赖</h2>
+  <div class="stats">
+    <div><strong>0</strong><span>第三方运行时依赖</span></div>
+    <div><strong>1</strong><span>约 200 行的 C 文件（PTY）</span></div>
+    <div><strong>550</strong><span>KB，Release APK</span></div>
+    <div><strong>3000</strong><span>行 scrollback</span></div>
+  </div>
+  <p class="note">
+    没有广告、没有账号、没有统计上报，应用不收集个人信息。
+    三个 ABI 的 PRoot 运行时都打进包里；容器镜像不随包分发，首次进容器模式时按引导拉取或导入。
+  </p>
+</section>
+
+<section class="wrap">
+  <h2>文档</h2>
+  <div class="docs">
+    <div>
+      <h3>用户</h3>
+      <ul>
+        <li><a href="https://github.com/yingquelou/dualterm/blob/master/docs/usage.md">使用说明</a>
+          <span>界面、键条、手势、菜单、返回键行为</span></li>
+        <li><a href="https://github.com/yingquelou/dualterm/blob/master/docs/containers.md">容器与镜像</a>
+          <span>容器模型、管理命令、端口直通、后端取舍</span></li>
+        <li><a href="https://github.com/yingquelou/dualterm/blob/master/docs/limitations.md">已知限制</a>
+          <span>做不到的事，以及为什么</span></li>
+      </ul>
+    </div>
+    <div>
+      <h3>开发者</h3>
+      <ul>
+        <li><a href="https://github.com/yingquelou/dualterm/blob/master/docs/dev/internals.md">实现</a>
+          <span>工程结构、PTY、仿真器、xterm 对齐记录</span></li>
+        <li><a href="https://github.com/yingquelou/dualterm/blob/master/docs/dev/building.md">构建与发布</a>
+          <span>环境、七套桌面回归、签名</span></li>
+        <li><a href="https://github.com/yingquelou/dualterm/blob/master/docs/dev/roadmap.md">取舍记录</a>
+          <span>候选功能的边界、成本与不做的理由</span></li>
+        <li><a href="https://github.com/yingquelou/dualterm/blob/master/docs/dev/performance.md">性能</a>
+          <span>帧耗时、内存、解析吞吐的实测</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2>安装</h2>
+  <ol class="steps">
+    <li>从 <a href="https://github.com/yingquelou/dualterm/releases/latest">Releases</a> 下载 <code>dualterm-&lt;版本&gt;.apk</code>，允许安装未知来源应用后安装。</li>
+    <li>打开即进入本地模式，点左上角的模式按钮可新建容器会话。</li>
+    <li>容器模式需要先有镜像：应用内拉取 Alpine（约 3 MB），或导入 <code>docker save</code> / <code>export</code> 的 tar。</li>
+  </ol>
+  <p class="note">
+    覆盖安装要求与已装版本同签名；debug 包与 Release 包互装需先卸载。
+    镜像架构须与手机一致，只发布 x86-64 的镜像在 arm64 手机上跑不起来。
+  </p>
+</section>
+
+</main>
+
+<footer class="wrap">
+  <p>
+    <a href="https://github.com/yingquelou/dualterm">GitHub</a>
+    <a href="https://github.com/yingquelou/dualterm/releases">Releases</a>
+    <a href="https://github.com/yingquelou/dualterm/blob/master/LICENSE">MIT License</a>
+  </p>
+  <p class="dim">DualTerm · 双态终端 · <span id="year">2026</span></p>
+</footer>
+
+<script>
+  document.getElementById('year').textContent = new Date().getFullYear();
+</script>
+
+</body>
+</html>

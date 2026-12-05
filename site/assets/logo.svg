@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="108" height="108" role="img" aria-label="DualTerm">
+  <rect width="24" height="24" rx="5.2" fill="#101014"/>
+  <path d="M14.8 8.2H10.4c-1.2 0-2 .9-2 2s.8 2 2 2h3.2c1.2 0 2 .9 2 2s-.8 2-2 2H8.8"
+        fill="none" stroke="#7CE38B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M12 5.4v13.2" fill="none" stroke="#7CE38B" stroke-width="2.4" stroke-linecap="butt"/>
+</svg>

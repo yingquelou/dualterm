@@ -25,7 +25,8 @@ Android 终端模拟器。一个 APK 提供两种会话模式：
 
 ## 安装
 
-从 [Releases](https://github.com/yingquelou/dualterm/releases) 下载 `dualterm-<版本>.apk`。
+从 [Releases](https://github.com/yingquelou/dualterm/releases) 下载 `dualterm-<版本>.apk`，
+或从项目主页 [yingquelou.github.io/dualterm](https://yingquelou.github.io/dualterm/) 进入。
 
 发布包的签名方式见 [docs/dev/building.md](docs/dev/building.md#发布)。覆盖安装要求与已装版本同签名，debug 包与本工程 Release 包互装需先卸载。
 

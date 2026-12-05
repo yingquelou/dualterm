@@ -1,0 +1,63 @@
+name: Pages
+
+# 站点只在 site/ 变化时重建；文档（docs/*.md）留在仓库里，由 GitHub 直接渲染。
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 取源码
+        uses: actions/checkout@v5
+
+      - name: 注入版本号
+        run: |
+          set -euo pipefail
+          ver=$(grep -oP "versionName dtVersionName \?: '\K[^']+" app/build.gradle)
+          test -n "$ver"
+          echo "version = v$ver"
+          sed -i "s/__VERSION__/v$ver/g" site/index.html
+          if grep -q '__VERSION__' site/index.html; then
+            echo "占位符未替换干净" >&2
+            exit 1
+          fi
+
+      - name: 校验站点资源
+        run: |
+          set -euo pipefail
+          test -f site/index.html
+          # 页面里引用的本地资源必须真实存在
+          for f in $(grep -oP '(?<=src=")[^"]+|(?<=href=")[^"]+' site/index.html \
+                     | grep -v '^https\?://' | grep -v '^#' | sort -u); do
+            test -f "site/$f" || { echo "缺少资源: $f" >&2; exit 1; }
+          done
+
+      - name: 配置 Pages
+        uses: actions/configure-pages@v5
+
+      - name: 打包站点
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: 发布
+        id: deployment
+        uses: actions/deploy-pages@v4
