@@ -777,7 +777,12 @@ public class TerminalView extends View {
     }
 
     /**
-     * 粘贴文本。
+     * 粘贴文本——**所有粘贴入口的唯一出口**：菜单「粘贴」、硬件键盘 Ctrl+Shift+V /
+     * Shift+Insert、输入法浮动工具条的「粘贴」、输入法直接提交的多行块。
+     *
+     * <p>这些入口原来各走各的：前两个走这里，输入法那两条直接写 PTY，于是同一个
+     * 剪贴板内容在 bash 里表现不同——菜单粘贴不执行（括号粘贴包住了），输入法粘贴
+     * 逐行执行。入口不统一是行为不一致的根因，所以一律收敛到这里。
      *
      * <p>多行的处理分两种情况，因为风险根本不同：
      * <ul>
@@ -923,6 +928,8 @@ public class TerminalView extends View {
             clearSelection();
         }
         invalidate();
+        // 真正写出去了才报字数：多行确认框取消时不该留下「已粘贴」的提示
+        hint("已粘贴 " + text.length() + " 个字符");
     }
 
     /* -------------------- 搜索 -------------------- */
@@ -1026,8 +1033,9 @@ public class TerminalView extends View {
         if (text == null) {
             return;
         }
+        // 提示语在 doPaste 里发：这里发会 Ahead-of-time 说「已粘贴」，
+        // 而多行确认框还没等用户点，取消后就成了谎报。
         pasteText(text);
-        hint("已粘贴 " + text.length() + " 个字符");
     }
 
     /**
@@ -3115,7 +3123,15 @@ public class TerminalView extends View {
                 }
                 // 只发输入法这次提交的内容：Editable 里可能还留着输入法挂着的
                 // composing 文本，整体发出会把拼音一起漏进命令行（实测「你好你好」）
-                sendCommitted(text == null ? null : text.toString());
+                String s = text == null ? null : text.toString();
+                // 统一粘贴入口：输入法的「粘贴」和逐字上屏走的是同一个 commitText。
+                // 多行块交给 pasteText（确认框 + bracketed 包装都在那里），否则
+                // bash 收到的是一串裸换行——括号粘贴没包上，每一行都当命令执行。
+                if (dev.dualterm.util.PasteSanitize.isMultilineBlock(s)) {
+                    pasteText(s);
+                } else {
+                    sendCommitted(s);
+                }
                 getEditable().clear();
                 return true;
             }
@@ -3161,7 +3177,14 @@ public class TerminalView extends View {
                 return false;
             }
 
-            /** 输入法浮动工具条：复制 / 剪切 / 全选。粘贴走 commitText，本来就是通的。 */
+            /**
+             * 输入法浮动工具条：复制 / 剪切 / 全选 / 粘贴。
+             *
+             * <p>粘贴必须自己接：基类会绕开 {@code commitText} 直接把剪贴板内容塞进
+             * Editable，多行文本于是从另一条路漏进 PTY（没有确认、没有括号粘贴）。
+             * 所有入口——菜单、Ctrl+Shift+V、输入法工具条、输入法提交——最终都落到
+             * {@link #pasteText}，行为只有一套。
+             */
             @Override
             public boolean performContextMenuAction(int id) {
                 if (id == android.R.id.copy || id == android.R.id.cut) {
@@ -3171,6 +3194,13 @@ public class TerminalView extends View {
                 }
                 if (id == android.R.id.selectAll) {
                     selectAllSelection();
+                    return true;
+                }
+                if (id == android.R.id.paste) {
+                    String text = readClipboardText();
+                    if (text != null) {
+                        pasteText(text);
+                    }
                     return true;
                 }
                 return false;
@@ -3395,6 +3425,20 @@ public class TerminalView extends View {
         // 与 Ctrl+Shift+V 等价。Alt/Ctrl+Ins 仍发修饰序列（CSI 2;<m>~）。
         if (shift && !ctrl && !alt && keyCode == KeyEvent.KEYCODE_INSERT) {
             pasteFromClipboard();
+            return true;
+        }
+        // 键盘上的物理「复制 / 粘贴」键（部分外接键盘与蓝牙键盘有空闲键位映射到这两个码）。
+        // 它们必须走同一入口：漏到 PTY 里就是两个字节的垃圾，而粘贴更需要确认与括号包装。
+        if (!ctrl && !alt && keyCode == KeyEvent.KEYCODE_PASTE) {
+            pasteFromClipboard();
+            return true;
+        }
+        if (!ctrl && !alt && keyCode == KeyEvent.KEYCODE_COPY) {
+            if (selActive && !selectionEmpty()) {
+                copySelection();
+            } else {
+                copyScreenToClipboard();
+            }
             return true;
         }
 

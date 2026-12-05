@@ -66,6 +66,24 @@ public final class PasteSanitize {
         return lines;
     }
 
+    /**
+     * 这段文本是不是「一次粘贴进来的多行块」，而不是手敲字再加一个回车。
+     *
+     * <p>判据：净化后存在一个不在末尾的换行——即至少有一行内容后面还跟着内容。
+     * 这个区分是必须的：输入法提交文本时，粘贴和手敲走的是同一个
+     * {@code commitText}。把「回车」误判成粘贴会每按一次回车弹一次确认框；
+     * 反过来把粘贴当普通输入发，没开括号粘贴的程序就会把每一行都执行一遍。
+     * 所以只认「换行后面还有东西」这一种形态。
+     */
+    public static boolean isMultilineBlock(String text) {
+        if (text == null) {
+            return false;
+        }
+        String s = sanitize(text);
+        int nl = s.indexOf('\r');
+        return nl >= 0 && nl < s.length() - 1;
+    }
+
     /** 是否超出上限（调用方据此提示「已截断」）。 */
     public static boolean wasTruncated(String original) {
         return original != null && original.length() > MAX_LENGTH;
