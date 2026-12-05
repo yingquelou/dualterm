@@ -8,6 +8,24 @@
 | 真机冒烟 | adb 注入 + `logcat`（tag `DualTerm`，`out#` 逐块） | 启动、会话、PTY 字节流、a11y 节点可读性 | 桌面回归绿了之后，改动碰 PTY/UI 时 | [verification/](verification/README.md) |
 | 人工手测 | 照 [manual-test.md](manual-test.md) 逐项过 | 手感、输入法组合、只有人眼能判的观感 | 发版前；改了输入/键条/菜单时 | 同上 |
 
+## 零、每次 push 的门禁
+
+`.github/workflows/ci.yml` 在 push / PR 时跑三项，失败即红；`release.yml` 打 tag
+时再跑同样的回归，并多加两条产物门禁。**命令只写一份**，本地照抄即可：
+
+| 检查 | 命令 | 防的是什么 |
+|---|---|---|
+| 零第三方依赖 | `bash tools/check-zero-deps.sh` | 「只取一两个类」让 APK 从 526KB 回到 1.9MB |
+| 文档链接与锚点 | `python3 tools/check_docs.py --verbose` | 拆分、改名后留下死链（2026-12 一次查出 8 处） |
+| 桌面回归七套 | `bash tools/run-desktop-tests.sh` | 逻辑回归；此前只在打 tag 时跑 |
+| APK 体积 < 1MB | `release.yml` 的「校验产物」 | 体积越过 [scope.md](scope.md) 的硬边界 |
+
+`check_docs.py` 按 GitHub 的 slug 规则算锚点（小写、删标点、空格转连字符、
+同名标题加 `-1`），不做模糊匹配——猜错就是死链。`run-desktop-tests.sh` 会自己
+找 `ANDROID_SDK_ROOT`（回退 `.toolchain/sdk`），Windows 下把 classpath 与 `-d`
+转成 Windows 路径（复合 classpath 里的 `/e/...` 不会被 MSYS 自动转换，
+`ImportTest` 会因此报 `NoClassDefFoundError: org/json/JSONException`）。
+
 ## 一、桌面回归（七套）
 
 七套测试都不需要设备，用桌面 JVM 直接跑。除 EmuTest 外，其余用 `android.jar` 作编译桩
