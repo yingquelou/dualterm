@@ -38,6 +38,7 @@ import dev.dualterm.term.SessionService;
 import dev.dualterm.term.Shells;
 import dev.dualterm.term.TermSession;
 import dev.dualterm.term.TerminalView;
+import dev.dualterm.util.PendingRestart;
 import dev.dualterm.ui.ConsoleActivity;
 import dev.dualterm.ui.ContainerDialogs;
 import dev.dualterm.ui.KeyBar;
@@ -1114,6 +1115,12 @@ public class MainActivity extends Activity
                 toast(extra);
             }
         }
+        // 改了配置但还没在现行会话上生效时，这一行是唯一的常驻提示：
+        // 用户在哪个页面都能看见「还有 N 项没应用」，不用去菜单里翻。
+        int pending = PendingRestart.count(this);
+        if (pending > 0) {
+            sb.append(" · 待应用 ").append(pending);
+        }
         status.setText(sb.toString());
         // 会话刚起来时 LaunchSpec 才拿到手（root / docker 标记在里面），
         // 所以 chip 跟着状态一起刷：省得另外找"会话启动完成"的回调点
@@ -1799,10 +1806,27 @@ public class MainActivity extends Activity
      */
     private java.util.List<MenuSheet.Group> buildMenuGroups() {
         java.util.List<MenuSheet.Group> groups = new java.util.ArrayList<>();
+        // 「应用变更」只在真有未生效改动时出现：平时不多一行噪音，
+        // 改了绑定目录 / 启动配置 / 运行时它就排在最前面。
+        java.util.List<String> sessionLabels = new java.util.ArrayList<>();
+        java.util.List<Integer> sessionIds = new java.util.ArrayList<>();
+        int pending = PendingRestart.count(this);
+        if (pending > 0) {
+            sessionLabels.add("应用变更并重启（" + pending + " 项）");
+            sessionIds.add(33);
+        }
+        sessionLabels.add("会话列表行数：" + sessionRowsLabel());
+        sessionIds.add(29);
+        sessionLabels.add("重启当前会话");
+        sessionIds.add(1);
+        sessionLabels.add("退出应用（结束会话）");
+        sessionIds.add(17);
+        int[] sessionIdArray = new int[sessionIds.size()];
+        for (int i = 0; i < sessionIdArray.length; i++) {
+            sessionIdArray[i] = sessionIds.get(i);
+        }
         groups.add(new MenuSheet.Group("会话",
-                new String[]{"会话列表行数：" + sessionRowsLabel(),
-                        "重启当前会话", "退出应用（结束会话）"},
-                new int[]{29, 1, 17}));
+                sessionLabels.toArray(new String[0]), sessionIdArray));
         groups.add(new MenuSheet.Group("屏幕内容",
                 new String[]{"复制全部输出", "复制当前屏", "粘贴",
                         "多行粘贴确认：" + (prefs.getBoolean("paste_confirm", true) ? "开" : "关"),
@@ -1822,7 +1846,7 @@ public class MainActivity extends Activity
                         "管理控制台（docker 命令）…",
                         "导入镜像（docker save/export 的 tar）…",
                         "重建当前容器（清空其 rootfs）",
-                        "绑定目录（" + Volumes.list(this).size() + "）",
+                        "绑定目录（全局 " + Volumes.list(this).size() + " 项）",
                         "运行时：" + runtimeLabel(),
                 },
                 new int[]{14, 16, 15, 9, 12, 8}));
@@ -1986,6 +2010,9 @@ public class MainActivity extends Activity
                 return true;
             case 28:
                 keyBarUi.showQuickBarEditor();
+                return true;
+            case 33:
+                applyPendingChanges();
                 return true;
             case 29:
                 showSessionRowsDialog();
@@ -2722,8 +2749,9 @@ public class MainActivity extends Activity
     }
 
     @Override
-    public void restartContainerMode() {
-        switchMode(MODE_CONTAINER, true);
+    public void markPending(String scope, String label) {
+        PendingRestart.mark(this, scope, label);
+        updateStatus(null);
     }
 
     @Override
@@ -2777,10 +2805,11 @@ public class MainActivity extends Activity
     private void toggleRoot() {
         boolean next = !prefs.getBoolean("root", false);
         prefs.edit().putBoolean("root", next).apply();
+        markPending(PendingRestart.SCOPE_LOCAL, "Root Shell");
         if (next && !Shells.isRootAvailable()) {
             toast("没找到 su，本地模式仍会以普通应用身份运行");
         } else {
-            toast(next ? "本地模式将尝试 su 提权（重启会话生效）" : "已关闭 root");
+            toast(next ? "本地模式将尝试 su 提权（已登记待应用）" : "已关闭 root（已登记待应用）");
         }
         // 没有活动会话时 chip 回退显示配置值，切换后立刻反映出来
         updateModeButtons();
@@ -2801,8 +2830,61 @@ public class MainActivity extends Activity
     private void toggleRuntime() {
         boolean docker = "docker".equals(prefs.getString("runtime", "proot"));
         prefs.edit().putString("runtime", docker ? "proot" : "docker").apply();
-        toast("容器运行时：" + runtimeLabel() + "（切换后请重启容器会话）");
+        // 运行时是启动参数里最底层的一项，只能重建会话；但重建该由用户决定
+        markPending(PendingRestart.SCOPE_ALL, "运行时");
+        toast("容器运行时：" + runtimeLabel() + "（已登记待应用，在菜单 → 会话里应用）");
         updateModeButtons();
+    }
+
+    /**
+     * 把「已保存、待生效」的改动一次应用掉。
+     *
+     * <p>为什么不各自在保存时重启：绑定目录多条要改时，每条都重启一次等于反复
+     * 掐断正在跑的会话；而「运行时」这种改动又没有明确的「什么时候算改完」。
+     * 统一成先登记、再在这里集中确认，用户自己选时机，一次重启吃下全部改动。
+     */
+    private void applyPendingChanges() {
+        final java.util.List<PendingRestart.Entry> entries = PendingRestart.list(this);
+        if (entries.isEmpty()) {
+            toast("没有待生效的改动");
+            updateStatus(null);
+            return;
+        }
+        StringBuilder sb = new StringBuilder("这些改动已经保存，但现行会话还在用旧配置：\n\n");
+        for (PendingRestart.Entry e : entries) {
+            sb.append("· ").append(e.describe()).append('\n');
+        }
+        sb.append("\n应用会重启受影响的会话，里面正在跑的命令会被结束。");
+        new AlertDialog.Builder(this)
+                .setTitle("应用变更（" + entries.size() + " 项）")
+                .setMessage(sb.toString())
+                .setNegativeButton("稍后", null)
+                .setNeutralButton("已手动重启过", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        PendingRestart.clear(MainActivity.this);
+                        updateStatus(null);
+                        toast("已清除待应用标记");
+                    }
+                })
+                .setPositiveButton("应用并重启", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        PendingRestart.clear(MainActivity.this);
+                        updateStatus(null);
+                        boolean containers = PendingRestart.affectsContainers(entries);
+                        boolean local = PendingRestart.affectsLocal(entries);
+                        if (MODE_CONTAINER.equals(mode) && containers) {
+                            // 只重启当前活动容器的会话；别的容器下次启动自然会用新配置
+                            switchMode(MODE_CONTAINER, Containers.activeName(MainActivity.this), true);
+                        } else if (MODE_LOCAL.equals(mode) && local) {
+                            restartLastKind();
+                        } else {
+                            toast("改动会在各自下次启动时生效（当前没有受影响的会话）");
+                        }
+                    }
+                })
+                .show();
     }
 
     private void confirmWipe() {

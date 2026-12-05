@@ -48,7 +48,9 @@ public final class StartConfigDialog {
         box.setPadding(pad, pad / 2, pad, 0);
 
         TextView intro = new TextView(ctx);
-        intro.setText("进入容器时执行什么。改动在下次打开该容器会话时生效。");
+        intro.setText("进入容器时执行什么。保存后登记为「待应用」，"
+                + "状态行会显示条数；正在跑的容器不被强制重启，"
+                + "在菜单 → 会话 → 应用变更并重启 里一次性生效。");
         intro.setTextSize(12);
         intro.setTextColor(0xFF9AA0AE);
         box.addView(intro);
@@ -112,7 +114,9 @@ public final class StartConfigDialog {
                     @Override
                     public void onClick(DialogInterface d, int which) {
                         Containers.setStartConfig(ctx, item.name, StartConfig.DEFAULT);
-                        toast(activity, "已恢复默认（登录 shell）");
+                        // 只落盘 + 通知调用方；登记「待生效」是调用方的事——
+                        // 它还要顺手刷新属性页那一行和状态行，不该由对话框越界去做
+                        toast(activity, "已恢复默认（登录 shell），下次启动该容器生效");
                         if (onSaved != null) {
                             onSaved.run();
                         }
@@ -151,7 +155,7 @@ public final class StartConfigDialog {
                         StartConfig cfg = new StartConfig(mode, wd, cmdText,
                                 StartConfig.parseEnvBlock(envText));
                         Containers.setStartConfig(ctx, item.name, cfg);
-                        toast(activity, "已保存：" + cfg.describe());
+                        toast(activity, "已保存：" + cfg.describe() + "（下次启动该容器生效）");
                         if (onSaved != null) {
                             onSaved.run();
                         }

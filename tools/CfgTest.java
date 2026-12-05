@@ -2,8 +2,13 @@ import dev.dualterm.container.ImageConfig;
 import dev.dualterm.container.LaunchCommand;
 import dev.dualterm.container.StartConfig;
 import dev.dualterm.container.Tz;
+import dev.dualterm.container.Volumes;
+import dev.dualterm.util.PasteSanitize;
+import dev.dualterm.util.PendingRestart;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.TimeZone;
 
 /**
@@ -27,6 +32,9 @@ public class CfgTest {
         testEnvOrder();
         testTz();
         testImageConfigRoundTrip();
+        testPasteEntry();
+        testVolumeMerge();
+        testPendingRestart();
 
         System.out.println("----");
         System.out.println(pass + " PASS, " + fail + " FAIL");
@@ -201,6 +209,81 @@ public class CfgTest {
         ImageConfig shellForm = new ImageConfig(null, new String[]{"/bin/sh -c echo hi"}, "", null);
         eq("shell form 不拆词", "/bin/sh -c echo hi",
                 String.join(" ", shellForm.command()));
+    }
+
+    /* -------------------- 粘贴入口判定 -------------------- */
+
+    /**
+     * 「这是粘贴还是手敲的回车」——判错的代价不对称：把粘贴当回车 → 逐行执行，
+     * 把回车当粘贴 → 每按一次回车弹一次确认框。所以只认「换行后面还有内容」。
+     */
+    static void testPasteEntry() {
+        ok("两行算粘贴", PasteSanitize.isMultilineBlock("a\nb"));
+        ok("CRLF 两行算粘贴", PasteSanitize.isMultilineBlock("a\r\nb"));
+        ok("末尾带换行的多行算粘贴", PasteSanitize.isMultilineBlock("a\nb\n"));
+        ok("单个回车不算", !PasteSanitize.isMultilineBlock("a\n"));
+        ok("只有换行不算", !PasteSanitize.isMultilineBlock("\n"));
+        ok("单行文本不算", !PasteSanitize.isMultilineBlock("echo hi"));
+        ok("空串不算", !PasteSanitize.isMultilineBlock(""));
+        ok("null 不算", !PasteSanitize.isMultilineBlock(null));
+        ok("含控制字符的两行仍算", PasteSanitize.isMultilineBlock("a\u001b[31mb\nc"));
+    }
+
+    /* -------------------- 绑定目录两级合并 -------------------- */
+
+    /**
+     * 全局 + 专属合并：专属必须排在全局之后（proot 后者覆盖前者），
+     * 被顶掉的全局项要剔掉——留着会让日志里出现两条看起来都在生效的挂载。
+     */
+    static void testVolumeMerge() {
+        List<String[]> global = new ArrayList<>();
+        global.add(new String[]{"/sdcard/Download", "/mnt/download"});
+        global.add(new String[]{"/sdcard/Documents", ""});
+        List<String[]> own = new ArrayList<>();
+        own.add(new String[]{"/sdcard/proj", "/mnt/download"});
+
+        List<String[]> merged = Volumes.merge(global, own);
+        eq("合并后条数（同目标被覆盖）", 2, merged.size());
+        eq("专属排在最后", "/mnt/download", Volumes.target(merged.get(merged.size() - 1)));
+        eq("专属宿主路径保留", "/sdcard/proj", merged.get(merged.size() - 1)[0]);
+        eq("未冲突的全局项保留", "/sdcard/Documents", Volumes.target(merged.get(0)));
+        ok("目标路径按容器内路径算", "/mnt/download".equals(Volumes.target(own.get(0))));
+        ok("空容器内路径按宿主同名算",
+                "/sdcard".equals(Volumes.target(new String[]{"/sdcard", ""})));
+        eq("无专属时全局原样", 2, Volumes.merge(global, new ArrayList<String[]>()).size());
+    }
+
+    /* -------------------- 待生效登记 -------------------- */
+
+    /** 登记簿的编码/去重/分类都必须稳：它在状态行常驻显示，错了就是一直挂着假提醒。 */
+    static void testPendingRestart() {
+        List<PendingRestart.Entry> list = new ArrayList<>();
+        list = PendingRestart.plus(list, PendingRestart.SCOPE_ALL, "绑定目录（全局）");
+        list = PendingRestart.plus(list, PendingRestart.scopeOf("web"), "启动配置");
+        list = PendingRestart.plus(list, PendingRestart.SCOPE_LOCAL, "Root Shell");
+        eq("三条各不同", 3, list.size());
+
+        List<PendingRestart.Entry> again =
+                PendingRestart.plus(list, PendingRestart.scopeOf("web"), "启动配置");
+        eq("同范围同标签去重", 3, again.size());
+
+        String raw = PendingRestart.encode(list);
+        List<PendingRestart.Entry> back = PendingRestart.decode(raw);
+        eq("往返条数", 3, back.size());
+        eq("往返范围", PendingRestart.scopeOf("web"), back.get(1).scope);
+        eq("往返标签", "启动配置", back.get(1).label);
+        eq("容器条目的显示", "web · 启动配置", back.get(1).describe());
+        eq("全局条目的显示", "所有容器 · 绑定目录（全局）",
+                back.get(0).describe());
+        eq("本地条目的显示", "本地 Shell · Root Shell", back.get(2).describe());
+
+        ok("有容器改动", PendingRestart.affectsContainers(back));
+        ok("有本地改动", PendingRestart.affectsLocal(back));
+        ok("只影响 web", back.get(1).touches("web"));
+        ok("不影响 db", !back.get(1).touches("db"));
+        ok("全局条目影响任意容器", back.get(0).touches("whatever"));
+        ok("空串解析为空", PendingRestart.decode("").isEmpty());
+        ok("null 解析为空", PendingRestart.decode(null).isEmpty());
     }
 
     /* -------------------- 断言 -------------------- */

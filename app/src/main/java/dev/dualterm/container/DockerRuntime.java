@@ -80,8 +80,8 @@ public final class DockerRuntime extends ContainerRuntime {
                 // 和 PRoot 后端的语义一致（代价是端口冲突会直接 EADDRINUSE）。
                 .append("; exec docker run -it --net=host --name ").append(Shells.shQuote(name))
                 .append(" -v /sdcard:/mnt/sdcard");
-        // 用户自定义绑定目录，与 PRoot 后端共用同一份配置
-        for (String[] vol : Volumes.list(ctx)) {
+        // 用户自定义绑定目录，与 PRoot 后端共用同一份配置（全局 + 该容器专属）
+        for (String[] vol : Volumes.effective(ctx, name)) {
             if (!new java.io.File(vol[0]).exists()) {
                 continue;
             }

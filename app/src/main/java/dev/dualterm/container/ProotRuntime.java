@@ -98,9 +98,10 @@ public final class ProotRuntime extends ContainerRuntime {
             bind(args, "/sdcard");
         }
 
-        // 用户自定义绑定目录（菜单 → 绑定目录）。宿主路径不存在就跳过，
-        // 否则 proot 会以 "can't bind" 直接退出。
-        for (String[] vol : Volumes.list(ctx)) {
+        // 用户自定义绑定目录：全局（菜单 → 绑定目录）在前，该容器专属在后，
+        // 同目标路径的专属项覆盖全局项（见 Volumes.effective）。
+        // 宿主路径不存在就跳过，否则 proot 会以 "can't bind" 直接退出。
+        for (String[] vol : Volumes.effective(ctx, containerName)) {
             String arg = Volumes.prootBindArg(vol);
             if (arg != null) {
                 args.add("-b");

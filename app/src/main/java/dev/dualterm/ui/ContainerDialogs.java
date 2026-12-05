@@ -89,8 +89,14 @@ public final class ContainerDialogs {
 
         void updateStatus(String extra);
 
-        /** 以重启语义切到容器模式（绑定目录变更后重建会话）。 */
-        void restartContainerMode();
+        /**
+         * 记一项「已保存、待重启才生效」的改动。
+         *
+         * <p>原来这里是一个 {@code restartContainerMode()}：加一条绑定就把正在跑的
+         * 容器掐掉重开。改一个挂载不该付整条会话的代价，何况用户可能正在里面跑东西。
+         * 现在只登记，由菜单里那一条统一应用。
+         */
+        void markPending(String scope, String label);
 
         void openConsole();
     }
@@ -109,51 +115,110 @@ public final class ContainerDialogs {
 
     /* -------------------- 绑定目录（volumes） -------------------- */
 
+    /** 全局绑定目录（菜单入口）。 */
     public void showVolumesDialog() {
-        final Context ctx = host.context();
-        final List<String[]> items = Volumes.list(ctx);
-        AlertDialog.Builder builder = new AlertDialog.Builder(ctx);
-        builder.setTitle("容器绑定目录");
+        showVolumesDialog(null, null);
+    }
 
-        if (items.isEmpty()) {
-            builder.setMessage("还没有绑定。\n\n"
+    /**
+     * 绑定目录，两个层级同一个界面。
+     *
+     * @param container 为空 = 全局（对所有容器生效）；否则 = 仅这个容器的专属绑定
+     *
+     * <p>为什么把专属塞进同一个对话框：两级绑定是同一件事的两个范围，分成两个界面
+     * 后用户看不出「这个容器的挂载到底有几条、哪条来自全局」。这里按「本容器」与
+     * 「全局（只读）」两段列在一起，专属可删、全局给一句「去菜单里改」，界面本身
+     * 就把层级关系讲清楚了。
+     */
+    public void showVolumesDialog(final String container) {
+        showVolumesDialog(container, null);
+    }
+
+    public void showVolumesDialog(final String container, final Runnable onClosed) {
+        final Context ctx = host.context();
+        final boolean scoped = container != null && !container.isEmpty();
+        final List<String[]> own = Volumes.list(ctx, container);
+        final List<String[]> globals = scoped ? Volumes.list(ctx) : new java.util.ArrayList<String[]>();
+        AlertDialog.Builder builder = new AlertDialog.Builder(ctx);
+        builder.setTitle(scoped ? "绑定目录 · " + container : "容器绑定目录");
+
+        if (own.isEmpty() && globals.isEmpty()) {
+            builder.setMessage(scoped
+                    ? "这个容器还没有专属绑定。\n\n"
+                    + "专属绑定只在 " + container + " 启动时生效，不影响其它容器。\n"
+                    + "全局绑定在菜单 → 容器 → 绑定目录里管理。"
+                    : "还没有绑定。\n\n"
                     + "绑定后，容器内的路径直接指向宿主真实目录——写进容器的文件就在手机上，"
                     + "不是复制一份。\n\n"
                     + "常用：宿主 /sdcard/Download → 容器 /mnt/download");
         } else {
-            String[] labels = new String[items.size()];
-            for (int i = 0; i < items.size(); i++) {
-                String st = Volumes.state(items.get(i));
-                labels[i] = (st == null ? "✓ " : "⚠ ")
-                        + Volumes.label(items.get(i))
-                        + (st == null ? "" : "  · " + st);
+            final List<String> labels = new java.util.ArrayList<>();
+            for (int i = 0; i < own.size(); i++) {
+                String st = Volumes.state(own.get(i));
+                labels.add((st == null ? "✓ " : "⚠ ") + Volumes.label(own.get(i))
+                        + (scoped ? "   · 本容器" : "")
+                        + (st == null ? "" : "  · " + st));
             }
-            builder.setItems(labels, new DialogInterface.OnClickListener() {
+            for (int i = 0; i < globals.size(); i++) {
+                String st = Volumes.state(globals.get(i));
+                labels.add("· " + Volumes.label(globals.get(i)) + "   · 全局（只读）"
+                        + (st == null ? "" : "  · " + st));
+            }
+            builder.setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
-                    confirmRemoveVolume(items, which);
+                    if (which < own.size()) {
+                        confirmRemoveVolume(container, own, which);
+                    } else {
+                        host.toast("全局绑定在菜单 → 容器 → 绑定目录里改");
+                    }
                 }
             });
         }
 
-        builder.setPositiveButton("添加绑定", new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialog, int which) {
-                showAddVolumeDialog();
-            }
-        });
-        builder.setNeutralButton("全部清除", new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialog, int which) {
-                Volumes.clear(host.context());
-                host.toast("已清除全部绑定");
-            }
-        });
+        builder.setPositiveButton(scoped ? "添加专属绑定" : "添加绑定",
+                new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        showAddVolumeDialog(container);
+                    }
+                });
+        if (!own.isEmpty()) {
+            builder.setNeutralButton(scoped ? "清除专属" : "全部清除",
+                    new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            Volumes.clear(host.context(), container);
+                            markVolumesPending(container);
+                            host.toast(scoped ? "已清除该容器的专属绑定" : "已清除全部绑定");
+                        }
+                    });
+        }
         builder.setNegativeButton("关闭", null);
-        builder.show();
+        android.app.AlertDialog dialog = builder.show();
+        if (onClosed != null) {
+            // 增删都发生在对话框里，属性页那一行要等它关掉再刷新——
+            // 否则用户看到「是不是没保存成功」
+            dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+                @Override
+                public void onDismiss(DialogInterface d) {
+                    onClosed.run();
+                }
+            });
+        }
     }
 
-    private void confirmRemoveVolume(final List<String[]> items, final int index) {
+    /** 绑定改动一律「记录待生效」，不再自动重启容器。 */
+    private void markVolumesPending(String container) {
+        if (container == null || container.isEmpty()) {
+            host.markPending(dev.dualterm.util.PendingRestart.SCOPE_ALL, "绑定目录（全局）");
+        } else {
+            host.markPending(dev.dualterm.util.PendingRestart.scopeOf(container), "绑定目录");
+        }
+    }
+
+    private void confirmRemoveVolume(final String container, final List<String[]> items,
+                                     final int index) {
         new AlertDialog.Builder(host.context())
                 .setTitle("删除绑定")
                 .setMessage(Volumes.label(items.get(index)) + "\n\n只删除配置，不会动宿主目录里的文件。")
@@ -161,15 +226,17 @@ public final class ContainerDialogs {
                 .setPositiveButton("删除", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
-                        Volumes.removeAt(host.context(), index);
-                        host.toast("已删除（重启容器会话后生效）");
+                        Volumes.removeAt(host.context(), container, index);
+                        markVolumesPending(container);
+                        host.toast("已删除（下次启动容器生效）");
                     }
                 })
                 .show();
     }
 
-    private void showAddVolumeDialog() {
+    private void showAddVolumeDialog(final String container) {
         final Context ctx = host.context();
+        final boolean scoped = container != null && !container.isEmpty();
         float density = ctx.getResources().getDisplayMetrics().density;
         int pad = (int) (18 * density);
 
@@ -203,8 +270,17 @@ public final class ContainerDialogs {
         box.addView(guestLabel);
         box.addView(guest);
 
+        if (scoped) {
+            TextView note = new TextView(ctx);
+            note.setText("\n这条绑定只在 " + container + " 启动时挂载；"
+                    + "同路径的全局绑定会被它覆盖。");
+            note.setTextSize(12);
+            note.setTextColor(0xFF9AA0AE);
+            box.addView(note);
+        }
+
         new AlertDialog.Builder(ctx)
-                .setTitle("添加绑定目录")
+                .setTitle(scoped ? "添加绑定 · " + container : "添加绑定目录")
                 .setView(box)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("添加", new DialogInterface.OnClickListener() {
@@ -235,13 +311,9 @@ public final class ContainerDialogs {
                         } else if (!hostFile.canRead()) {
                             host.toast("提示：应用无权读取该目录，容器里会报 Permission denied");
                         }
-                        Volumes.add(host.context(), hostPath, guestPath);
-                        if (host.inContainerMode()) {
-                            host.toast("已添加，正在重启容器会话");
-                            host.restartContainerMode();
-                        } else {
-                            host.toast("已添加，切到容器模式后生效");
-                        }
+                        Volumes.add(host.context(), container, hostPath, guestPath);
+                        markVolumesPending(container);
+                        host.toast("已添加（下次启动容器生效；状态行会显示待应用项）");
                     }
                 })
                 .show();
@@ -348,6 +420,16 @@ public final class ContainerDialogs {
                     }
 
                     @Override
+                    public void volumes(Containers.Item it, Runnable onClosed) {
+                        showVolumesDialog(it.name, onClosed);
+                    }
+
+                    @Override
+                    public void markPending(String scope, String label) {
+                        host.markPending(scope, label);
+                    }
+
+                    @Override
                     public void newFrom(Containers.Image image) {
                         askContainerName(image);
                     }
@@ -371,6 +453,14 @@ public final class ContainerDialogs {
 
             @Override
             public void remove(Containers.Item item) {
+            }
+
+            @Override
+            public void volumes(Containers.Item item, Runnable onClosed) {
+            }
+
+            @Override
+            public void markPending(String scope, String label) {
             }
 
             @Override

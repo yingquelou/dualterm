@@ -118,7 +118,14 @@ public final class DockerCli {
         sb.append("Storage: ").append(Containers.humanSize(total)).append(" (镜像总占用)\n");
         sb.append("Runtime: proot (no root required, filesystem isolation)\n");
         sb.append("Active:  ").append(Containers.activeName(ctx)).append('\n');
-        sb.append("Bind:    ").append(Volumes.list(ctx).size()).append(" 个目录\n");
+        sb.append("Bind:    ").append(Volumes.list(ctx).size()).append(" 个全局目录");
+        // 每个容器还会带上自己的专属绑定；不提一句会让人以为「我 docker run -v 的怎么没算」
+        String active = Containers.activeName(ctx);
+        if (Containers.find(ctx, active) != null) {
+            sb.append("（当前容器 ").append(active).append(" 另有 ")
+                    .append(Volumes.list(ctx, active).size()).append(" 个专属）");
+        }
+        sb.append('\n');
         return sb.toString();
     }
 
@@ -180,6 +187,7 @@ public final class DockerCli {
         List<String> cmd = new ArrayList<>();
         List<String> envs = new ArrayList<>();
         List<String> portSpecs = new ArrayList<>();
+        List<String> volumeSpecs = new ArrayList<>();
         List<String> ignoredFlags = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             String a = args[i];
@@ -189,12 +197,12 @@ public final class DockerCli {
                 name = args[++i];
             } else if ("-v".equals(a) || "--volume".equals(a)) {
                 if (i + 1 < args.length) {
-                    addVolume(ctx, args[++i]);
+                    volumeSpecs.add(args[++i]);
                 }
             } else if (a.startsWith("--volume=")) {
-                addVolume(ctx, a.substring("--volume=".length()));
+                volumeSpecs.add(a.substring("--volume=".length()));
             } else if (a.startsWith("-v") && a.length() > 2) {
-                addVolume(ctx, a.substring(2));
+                volumeSpecs.add(a.substring(2));
             } else if ("-p".equals(a) || "--publish".equals(a)) {
                 if (i + 1 < args.length) {
                     portSpecs.add(args[++i]);
@@ -259,6 +267,19 @@ public final class DockerCli {
 
         Containers.Item item = Containers.create(ctx, name, image);
         StringBuilder sb = new StringBuilder();
+
+        // docker run -v 是「这个容器的挂载」，不是全局配置——写进该容器的专属绑定，
+        // 别去污染所有容器都吃的全局列表（这是 per-container 绑定存在的原因之一）
+        for (String spec : volumeSpecs) {
+            try {
+                addVolume(ctx, item.name, spec);
+                sb.append("绑定目录已记为：").append(spec)
+                        .append("（仅 ").append(item.name).append("）\n");
+            } catch (IOException e) {
+                sb.append("提示: 绑定 ").append(spec).append(" 被跳过：")
+                        .append(e.getMessage()).append('\n');
+            }
+        }
         String target = Containers.findImage(ctx, image) != null
                 ? Containers.findImage(ctx, image).name : Containers.normalizeImage(image);
         sb.append(idOf(item.name)).append('\n');
@@ -319,19 +340,20 @@ public final class DockerCli {
         return sb.toString();
     }
 
-    private static void addVolume(Context ctx, String spec) throws IOException {
+    /** 给某个容器加一条专属绑定（同宿主路径同目标只留一条）。 */
+    private static void addVolume(Context ctx, String container, String spec) throws IOException {
         int bar = spec.indexOf(':');
         String host = bar < 0 ? spec : spec.substring(0, bar);
         String guest = bar < 0 ? "" : spec.substring(bar + 1);
         if (!new File(host).isDirectory()) {
             throw new IOException("宿主路径不存在或不是目录：" + host);
         }
-        for (String[] v : Volumes.list(ctx)) {
+        for (String[] v : Volumes.list(ctx, container)) {
             if (v[0].equals(host) && (v[1] == null ? "" : v[1]).equals(guest)) {
                 return;
             }
         }
-        Volumes.add(ctx, host, guest);
+        Volumes.add(ctx, container, host, guest);
     }
 
     /**
@@ -600,7 +622,8 @@ public final class DockerCli {
                 + "  ps [-a]                  列出容器（-a 含已停止）\n"
                 + "  run [--name N] [-v h:g] [-p 端口] [-e K=V] [-w 目录] IMAGE [命令…]\n"
                 + "                           用镜像创建容器（进入：容器管理 → 启动并切换）；\n"
-                + "                           -e / -w / 命令 记为该容器的启动配置，下次进入生效\n"
+                + "                           -e / -w / 命令 记为该容器的启动配置，下次进入生效；\n"
+                + "                           -v 宿主:容器 记为该容器的专属绑定（不动全局绑定）\n"
                 + "  rm NAME                  删除容器（不动镜像）\n"
                 + "  start / stop NAME        只给提示：启停在 容器管理 里做\n"
                 + "\n"
