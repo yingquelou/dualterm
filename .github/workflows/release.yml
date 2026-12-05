@@ -124,9 +124,10 @@ jobs:
       - name: 校验产物
         run: |
           set -euo pipefail
-          # 两条边界门禁：零第三方依赖、APK < 1MB（docs/dev/scope.md 第二、三节）。
-          # 体积上限不是提醒而是硬失败：2026-11-28 那次「局部取用三个库」让包从
-          # 526KB 涨到 1.9MB，靠人记不住。
+          # 两条边界门禁：零第三方依赖、APK 体积账本（docs/dev/scope.md 第二、三节）。
+          # 体积不再是一刀切的上限，而是按桶记账：每桶一个预算 + 一句依据，
+          # 超支就点名到桶。2026-11-28 那次「局部取用三个库」让包从 526KB 涨到
+          # 1.9MB——账本要防的正是这种「没人说得清涨在哪」的增长，而不是某个数字。
           bash tools/check-zero-deps.sh
           APK="app/build/outputs/apk/release/app-release.apk"
           [ -f "$APK" ] || { echo "没有产出 app-release.apk"; exit 1; }
@@ -137,13 +138,10 @@ jobs:
             echo "OK  lib/$abi/libproot.so"
           done
           # rootfs pack 不再进包（体积优化，2026-11）：镜像由应用内 docker pull / 导入 tar 获得
-          SIZE=$(stat -c %s "$APK")
-          MAX=1048576
-          if [ "$SIZE" -gt "$MAX" ]; then
-            echo "::error::APK 体积 $SIZE 字节，超过 1MB 上限；边界见 docs/dev/scope.md"
-            exit 1
-          fi
-          echo "APK 体积 $SIZE 字节（上限 $MAX）"
+          #
+          # 体积门禁按账本核对，不是一刀切的上限（docs/dev/scope.md 第三节第 3 条）：
+          # 每桶一个预算数 + 一句依据，超支就点名到桶。想涨可以，改账本并写明买到了什么。
+          python3 tools/check_apk_budget.py "$APK"
 
       # Android 15+ 有 16KB 内存页设备，PT_LOAD 未对齐的 so 会加载失败。
       # useLegacyPackaging 下 so 解压到 nativeLibraryDir 再由内核 mmap，
