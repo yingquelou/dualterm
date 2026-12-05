@@ -38,7 +38,7 @@ NDK 版本钉死不是障碍：F-Droid buildserver 会按 `ndkVersion` 现场装
 
 F-Droid 只允许少数几种预编译二进制（Debian main、可信 Maven 仓库、Android SDK/NDK、PyPI wheels 等），Termux 的 `.deb` 不在其列。也就是说，**只要 APK 里带着不是自己编译的 `libproot.so`，主库就不会收**。
 
-想改也不能靠"运行时下载"绕过：`targetSdk 36` 下应用私有目录是 `noexec`，`nativeLibraryDir` 只读，运行期拿到的 proot 没有可执行位——这正是当初把 proot 塞进 `jniLibs` 的原因（见 `internals.md`）。所以只剩两条路。
+想改也不能靠"运行时下载"绕过：`targetSdk 36` 下应用私有目录是 `noexec`，`nativeLibraryDir` 只读，运行期拿到的 proot 没有可执行位——这正是当初把 proot 塞进 `jniLibs` 的原因（见 `internals/container.md`）。所以只剩两条路。
 
 **方案 A：出一个无容器的 F-Droid flavor（推荐先走这条）**
 

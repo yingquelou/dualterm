@@ -54,7 +54,7 @@ files/container/
   时自动展开，之后折还是展由你决定；
 - 底部操作栏：`新建`（选镜像 → 起名 → 物化一份 rootfs）、`拉取`、`导入`、
   `换源`，四个动作都带图标——一行放四个全词太挤，图标接走前缀的视觉重量，
-  文字只留动作词（图标规范见 [dev/internals.md](dev/internals.md#图标方案2026-11-28)）。
+  文字只留动作词（图标规范见 [dev/internals/ui.md](dev/internals/ui.md#图标方案2026-11-28)）。
   后三个都是镜像侧动作，与控制台的 `pull` / `load` / `mirror` 等价；
   控制台另有标题栏的「控制台」入口；
 - **点镜像的 `⋯` 或点任意容器进属性页**：容器给类型、状态、来源镜像、创建
@@ -66,7 +66,6 @@ files/container/
 
 列表只放两行不是省事，是取舍：占用体积、路径、时间这些「偶尔要看、每次列出来
 就是噪音」的信息挪进属性页，列表才扫得动。
-
 
 ```
 images                     # 列出镜像
@@ -116,7 +115,7 @@ realm 取 token（镜像站自报端点，不依赖 auth.docker.io），全匿�
 容器内不存在任何 docker 命令：管理动作（拉镜像、建删容器、换镜像源）都在
 App 的管理界面或控制台里做，容器里只跑你的程序。曾考虑过在容器内放转发
 脚本、经文件信箱转发命令给 App 的方案，因与镜像自带 docker 同名冲突等
-代价放弃，取舍记录见 [dev/internals.md](dev/internals.md#容器内为什么不提供-docker-命令)。
+代价放弃，取舍记录见 [dev/internals/container.md](dev/internals/container.md#容器内为什么不提供-docker-命令)。
 
 ## 端口：同端口直通，不做映射
 
@@ -138,10 +137,10 @@ App 的管理界面或控制台里做，容器里只跑你的程序。曾考虑�
 启动 `dockerd` 需要 root；多数手机厂商内核没有开启这些选项，`dockerd` 起不来。
 因此默认使用 PRoot（纯用户态、验证过的路线），Docker 后端按实验性功能对待：
 探测失败会明确报错并提示切回，不会假装可用。后端抽象与固定 host 网络的
-工程取舍见 [dev/internals.md](dev/internals.md#docker-后端抽象)。
+工程取舍见 [dev/internals/container.md](dev/internals/container.md#docker-后端抽象)。
 
 要在手机上获得真正的 Docker 支持，前提是设备运行带 namespace 的内核，属于 ROM 层面的改动。
 
 ## 相关实现细节
 
-proot 启动参数、Android 专属前提（`exec` 权限、`extractNativeLibs`、`PROOT_LOADER`）见 [dev/internals.md](dev/internals.md#容器启动)。
+proot 启动参数、Android 专属前提（`exec` 权限、`extractNativeLibs`、`PROOT_LOADER`）见 [dev/internals/container.md](dev/internals/container.md#容器启动)。
