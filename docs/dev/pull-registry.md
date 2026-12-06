@@ -1,6 +1,6 @@
 # docker pull 泛化：Docker Hub 官方镜像子集（设计定稿）
 
-状态：已实现并实机验证（2026-11）。RegistryTest 99 用例 + 其余各套全绿（现共七套）；
+状态：已实现并实机验证（2026-11）。RegistryTest 99 用例 + 其余各套全绿（现共八套）；
 实机（官方 Hub 被 DNS 污染的网络）：alpine 换清华源 12s、debian:12 经
 dockerproxy.net 约 50s、busybox:1.36/1.37 经 1ms / daocloud（realm token）
 45s / 23s 拉完；digest 拒绝、镜像物化容器、rm 守卫、clear 恢复官方均过。

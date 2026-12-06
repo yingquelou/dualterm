@@ -4,7 +4,7 @@
 （选区、OSC 52、外接键盘、输入法接管）在
 [verification/2026-11-manual.md](verification/2026-11-manual.md)，编号（E/F/G/H）继续沿用。
 
-AI 负责桌面回归（`tools/` 七套，见 [testing.md](testing.md)）与 adb 冒烟；本清单是你
+AI 负责桌面回归（`tools/` 八套，见 [testing.md](testing.md)）与 adb 冒烟；本清单是你
 手测的逐项步骤。每项含 **步骤** 与 **预期**，测完可按极简格式反馈
 （如「A1 ✓ A2 ✗ 步骤3时光标没动」）。
 
