@@ -550,6 +550,13 @@ public final class ContainerDialogs {
      */
     private void pickImageToReimage(final Containers.Item item, final Runnable onDone) {
         final Context ctx = host.context();
+        // 运行中的容器换不了盘（proot 的 fd 还指着旧 rootfs 里的 inode，rename 之后
+        // 那棵树就没有路径了）。这个判断 Containers.reimage 里也有，但那是最后一道——
+        // 放在这里，用户才不会读完一屏「会丢失什么」才被告知「先退出会话」。
+        if (item.isRunning()) {
+            host.toast(ctx.getString(R.string.container_busy_reimage));
+            return;
+        }
         refreshImageSizesAsync();
         final List<Containers.Image> all = Containers.images(ctx);
         final List<Containers.Image> images = new ArrayList<>();

@@ -125,7 +125,7 @@ apksigner verify --print-certs dualterm-<版本>.apk | grep "SHA-256"
 本地出签名包走同一条路：`bash tools/build.sh release`（未设置环境变量时使用测试签名），环境变量 `DT_KEYSTORE` / `DT_STORE_PASSWORD` / `DT_KEY_ALIAS` / `DT_KEY_PASSWORD` 可覆盖。
 
 **Release 开 R8 + 资源收缩**（2026-11-28 起）：`minifyEnabled true` + `shrinkResources true`。
-`dependencies` 块是空的（零第三方依赖），Release **431,465 字节**（2026-12-06 实测；
+`dependencies` 块是空的（零第三方依赖），Release **431,489 字节**（2026-12-06 实测；
 记账起点为 568,348，2026-11-28 时为 545,612）：dex 131KB、两个真机 ABI 各一份 proot
 共 260KB、res 与 arsc 各十几 KB。2026-12-06 起正式包不再装 `x86_64`（省 146KB，
 `abiFilters` 管不住 `jniLibs` 里的预编译 so，改用 `androidComponents.onVariants`

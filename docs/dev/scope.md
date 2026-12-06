@@ -54,8 +54,8 @@
 3. **APK 体积按账本核对，不设一刀切上限**：`tools/apk-budget.tsv` 按桶记账（`dex`、
    `lib/<abi>`、`res`、`assets`、`meta`），每桶一个预算数**加一句依据**；
    `tools/check_apk_budget.py` 在打 tag 时逐桶对账，超支就点名到桶、并列出桶里最大的
-   几个条目。现状：Release **431,465 字节**（2026-12-06 实测，NDK 28.2.13676358；
-   含打包开销，内容 422,516），两个真机 ABI 各一份 proot 共 260KB（占内容六成），
+   几个条目。现状：Release **431,489 字节**（2026-12-06 实测，NDK 28.2.13676358；
+   含打包开销，内容 422,540），两个真机 ABI 各一份 proot 共 260KB（占内容六成），
    `classes.dex` 131KB。多语言落地后 `resources.arsc` 会随语言数与键数一起长，
    这笔账按同一套规矩记（见 [decisions 第 34 节](decisions/2026-12.md)）。
 
