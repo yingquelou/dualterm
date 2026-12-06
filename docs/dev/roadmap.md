@@ -14,7 +14,7 @@
 | 应用菜单 Material 化 | 本轮不动 | 确实需要 Material You 动态取色，或需要标准 Material 对话框/输入控件 | 大：主题全局迁移 + 菜单 + 十余处对话框 + 键条 40dp 与 MaterialButton 48dp 冲突 + 体积复测（曾 +1.4MB） | [decisions 第 16 节](decisions/2026-11.md) |
 | F-Droid 主库（无容器 flavor 探路） | 不做 | F-Droid 政策给预编译二进制开出正式通道 | 小，但是阉割：同一份源码两个功能集 | [distribution.md](distribution.md) |
 | F-Droid 主库方案 B（构建期自编 proot） | 不做 | 同上，且上游工具链稳定到不必每次跟 | 周级：waf 交叉编译 + Termux 补丁 + 跟上游 | [distribution.md](distribution.md) |
-| IzzyOnDroid 提交 | 待发 | — （素材已就绪，需维护者账号发一次 issue） | 一次提交 | [distribution.md](distribution.md) |
+| IzzyOnDroid 提交 | 待发 | 前置是 UI 多语言（见 [decisions 第 34 节](decisions/2026-12.md)）；素材已就绪，做完第 1、2 步即可发 issue | 一次提交 | [distribution.md](distribution.md) |
 | GitHub Pages 启用 | 待仓库操作 | — （`build_type=workflow` 未设，站点仍是 404） | 一次 API 调用 | [decisions 第 23 节](decisions/2026-12.md) |
 | Play 版（砍容器 + 改 SAF） | 不做 | Play 成为目标用户的主要来源 | 换产品：功能阉割 + 全盘存储申报 + 个人号 12×14 天测试 | [distribution.md](distribution.md) |
 | 国内商店 / 酷安上架 | 不做 | 企业主体、软著、APP 核准、备案齐备 | 资质成本远高于分发收益 | [distribution.md](distribution.md) |
