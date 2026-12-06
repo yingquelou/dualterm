@@ -6,7 +6,10 @@ on:
     branches: [master]
     paths:
       - 'site/**'
+      - 'app/build.gradle'
       - '.github/workflows/pages.yml'
+# 站点版本号由 build.gradle 的 versionName 注入：发版改默认版本名时，
+# 只盯 site/** 不会触发重建，站点会一直停在上一版（3.14.0 时踩过）。
   workflow_dispatch:
 
 permissions:
