@@ -17,10 +17,14 @@
 #     total 与各桶之和的差就是 zip 目录 + v2/v3 签名块 + 对齐填充。
 #   · 账本只记 Release。debug 旁路包不记账：它装着 x86_64 的 proot 给模拟器用，
 #     那是调试包该有多大的问题，不该跟正式包比。
+#   · 运行时二进制由 scripts/fetch-runtime.sh 钉住版本拉取（PROOT_VERSION）。
+#     2026-12-06 发 3.13.0 时没钉：Termux 把 proot 从 5.1.107.102 升到 .104，本地因为
+#     「已存在就跳过」还留着旧文件，CI 每次重拉拿新版，两个 ABI 合计多吃 31,820 字节，
+#     发版在「校验产物」红掉。账本要可复现，供应链的版本也得一起钉住。
 #
-total	570789	整包：各桶之和 561,839 + 打包开销 8,950（zip 目录、签名块、对齐）；比上版 569,109 多 1,680，全部落在 meta 桶（见下行）
-lib/arm64-v8a	140808	proot 114,355 + talloc 14,970 + shmem 6,222 + ptyterm 3,968 + loader 1,293；真机主力 ABI，容器模式全靠它
-lib/armeabi-v7a	119724	同上五件（proot 98,344），32 位机型用；与 arm64 的 proot 由同一份源码编出
+total	602609	整包：各桶之和 593,661 + 打包开销 8,948（zip 目录、签名块、对齐）；比上版 570,789 多 31,820，全部落在两个 lib 桶——proot 从 5.1.107.102 升到 5.1.107.104（上游改版，体积涨了 36KB/ABI，压缩后 16,986/14,836）
+lib/arm64-v8a	157794	proot 131,341 + talloc 14,970 + shmem 6,222 + ptyterm 3,968 + loader 1,293；真机主力 ABI，容器模式全靠它
+lib/armeabi-v7a	134560	同上五件（proot 113,180），32 位机型用；与 arm64 的 proot 由同一份源码编出
 dex	120374	全部 Java 代码（终端模拟、四种容器后端、自绘 UI），零依赖 + R8 后只剩一个 classes.dex。比上版少 12,249：界面文案全部搬进 res 后，dex 的字符串池不再带那 800 余条中文字面量——这是多语言改造顺手换回来的钱
 res	12749	布局、颜色、字符串、矢量图标；R8 已做资源收缩，本次 +3 在抖动带内
 meta	167199	resources.arsc 165,580 + AndroidManifest 1,449 + version-control-info 118（合计 167,147，另 52 是对齐）。arsc 上一版 163,964 → 165,580（+1,616）不是新功能，是三件小事的账：① 键 685 → 688（新增 sheet_children_one / scroll_back_one / notif_text_one，让英文不再出现「1 containers」这类单复数错）；② 14 条带列对齐的文案（docker help、关于页、端口提示等）改用引号包裹，把被 aapt 折叠的连续空格还原回 arsc；③ menu_containers_count 英文改成 「containers: N · images: M」的标签式写法，避开两个数量同时出现的单复数

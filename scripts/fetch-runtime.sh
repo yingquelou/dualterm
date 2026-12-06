@@ -31,6 +31,17 @@ set -euo pipefail
 ABI="${1:-arm64-v8a}"
 ALPINE_VERSION="${ALPINE_VERSION:-3.20.3}"
 
+# 三个运行时包的版本钉死。Termux 源只保留最新版：上游一升级，CI 拉到的 proot 就变，
+# 体积账本立刻对不上——2026-12-06 发 v3.13.0 时就撞上了，5.1.107.102 → .104，
+# 两个 ABI 合计多吃 31.8KB，release 在「校验产物」这一步红掉。
+#
+# 钉住版本后，本地与 CI 拿到的是同一份二进制，「账本 602,593」才可复现。
+# 升级流程：改这里 → 重跑脚本换掉 jniLibs → 看 tools/apk-budget.tsv 差多少 →
+# 在提交信息里写清这笔体积买到了什么（上游修了什么、多了什么功能）。
+PROOT_VERSION="${PROOT_VERSION:-5.1.107.104}"
+LIBTALLOC_VERSION="${LIBTALLOC_VERSION:-2.5.0}"
+LIBSHMEM_VERSION="${LIBSHMEM_VERSION:-0.7}"
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ASSETS="$ROOT/app/src/main/assets/runtime"
 JNI="$ROOT/app/src/main/jniLibs/$ABI"
@@ -77,10 +88,17 @@ fi
 
 # ---------------------------------------------------------------- 2. proot
 if [ -f "$JNI/libproot.so" ] && [ -f "$JNI/libtalloc2.so" ] && [ -f "$JNI/libandroid-shmem.so" ]; then
-    echo "[跳过] 已存在 jniLibs/$ABI 的 proot 运行时"
-    echo
-    echo "完成（无需改动）。"
-    exit 0
+    # 「文件在」不等于「版本对」：本地一直跳过，CI 每次重拉，两边悄悄分叉，
+    # 体积账本就会变成「本地平、CI 红」。用 proot 里嵌的版本串核对后再决定。
+    if grep -aq -- "$PROOT_VERSION" "$JNI/libproot.so"; then
+        echo "[跳过] 已存在 jniLibs/$ABI 的 proot 运行时（$PROOT_VERSION）"
+        echo
+        echo "完成（无需改动）。"
+        exit 0
+    fi
+    echo "[重建] jniLibs/$ABI 里的 proot 不是 $PROOT_VERSION，重新提取 ..."
+    rm -f "$JNI/libproot.so" "$JNI/libproot_loader.so" \
+          "$JNI/libtalloc2.so" "$JNI/libandroid-shmem.so"
 fi
 
 INDEX_URL="https://packages.termux.dev/apt/termux-main/dists/stable/main/binary-$TERMUX_ARCH/Packages"
@@ -95,7 +113,7 @@ pkg_block() {
 # 下载 + 校验 + 从 deb 里取出内层 data.tar 的路径（不解包到磁盘：
 # libtalloc 的 usr/lib 里全是符号链接，Windows 上创不出来会整包失败）。
 fetch_data_tar() {
-    local pkg="$1" dir="$TMP/$1" block fn sha url actual data
+    local pkg="$1" want="$2" dir="$TMP/$1" block fn sha url actual data
     block="$(pkg_block "$pkg")"
     if [ -z "$block" ]; then
         echo "源里没有 $pkg 包，检查软件源地址是否变化" >&2
@@ -104,6 +122,18 @@ fetch_data_tar() {
     fn="$(printf '%s\n' "$block" | sed -n 's/^Filename: //p' | head -1)"
     sha="$(printf '%s\n' "$block" | sed -n 's/^SHA256: //p' | head -1)"
     url="https://packages.termux.dev/apt/termux-main/$fn"
+
+    # 版本对不上就不动手：静默拿新版会让体积账本在 CI 上突然红掉，而本地
+    # 因为「已存在就跳过」毫无察觉。宁可在这里停下，说清楚该改哪里。
+    case "$fn" in
+        *"_${want}_"*) ;;
+        *)
+            echo "源里的 $pkg 不是钉住的版本 $want（拿到 $fn）。" >&2
+            echo "要跟上游升级：改脚本顶部的 *_VERSION，并重记 tools/apk-budget.tsv。" >&2
+            echo "要留在当前版本：上游已清理旧 deb，只能先升级再说（Termux 只留最新）。" >&2
+            return 1
+            ;;
+    esac
 
     mkdir -p "$dir"
     echo "      下载 $fn ..." >&2
@@ -137,9 +167,9 @@ extract_member() {
     tar -xOf "$1" "$2" > "$3"
 }
 
-DATA_PROOT="$(fetch_data_tar proot)"
-DATA_TALLOC="$(fetch_data_tar libtalloc)"
-DATA_SHMEM="$(fetch_data_tar libandroid-shmem)"
+DATA_PROOT="$(fetch_data_tar proot "$PROOT_VERSION")"
+DATA_TALLOC="$(fetch_data_tar libtalloc "$LIBTALLOC_VERSION")"
+DATA_SHMEM="$(fetch_data_tar libandroid-shmem "$LIBSHMEM_VERSION")"
 
 P="$(member_of "$DATA_PROOT" 'usr/bin/proot$')"
 [ -n "$P" ] || { echo "deb 里没找到 proot 可执行文件" >&2; exit 1; }

@@ -30,7 +30,10 @@
 param(
     [ValidateSet('arm64-v8a', 'armeabi-v7a', 'x86_64')]
     [string]$Abi = 'arm64-v8a',
-    [string]$AlpineVersion = '3.20.3'
+    [string]$AlpineVersion = '3.20.3',
+    # 与 fetch-runtime.sh 的 PROOT_VERSION 保持一致。Termux 源只留最新版，
+    # 不钉住的话 CI 拉到新版、本地还留着旧文件，体积账本就会「本地平、CI 红」。
+    [string]$ProotVersion = '5.1.107.104'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,8 +87,14 @@ else {
 # ---------------------------------------------------------------- 2. proot
 $prootOut = Join-Path $jniLibs 'libproot.so'
 if (Test-Path $prootOut) {
-    Write-Host "[跳过] 已存在 jniLibs/$Abi/libproot.so" -ForegroundColor DarkGray
-    return
+    # 「文件在」不等于「版本对」：沿用旧文件会让本地与 CI 悄悄分叉
+    $prootText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($prootOut))
+    if ($prootText.Contains($ProotVersion)) {
+        Write-Host "[跳过] 已存在 jniLibs/$Abi/libproot.so（$ProotVersion）" -ForegroundColor DarkGray
+        return
+    }
+    Write-Host "[重建] jniLibs/$Abi/libproot.so 不是 $ProotVersion，重新提取 ..." -ForegroundColor DarkGray
+    Remove-Item $prootOut -Force
 }
 
 $indexUrl = "https://packages.termux.dev/apt/termux-main/dists/stable/main/binary-$termuxArch/Packages"
@@ -103,6 +112,9 @@ if (-not $prootBlock) {
 
 $filename = ([regex]::Match($prootBlock, '(?m)^Filename:\s*(\S+)')).Groups[1].Value
 $sha256 = ([regex]::Match($prootBlock, '(?m)^SHA256:\s*(\S+)')).Groups[1].Value
+if ($filename -notmatch ('_' + [regex]::Escape($ProotVersion) + '_')) {
+    throw "源里的 proot 不是钉住的版本 $ProotVersion（拿到 $filename）。要升级：改脚本的 -ProotVersion，并按新体积重记 tools/apk-budget.tsv。"
+}
 $debUrl = "https://packages.termux.dev/apt/termux-main/$filename"
 
 $tmp = Join-Path $env:TEMP ("dualterm-proot-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
