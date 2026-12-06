@@ -72,6 +72,10 @@ git push origin v3.6.0
    运行时（二进制不入库，见 `.gitignore`；不拉就会产出「能安装、但容器模式一进就报缺
    运行时」的包）。正式包不含 `x86_64`，那份只在 debug 旁路包里，故流水线不必拉。
    rootfs 不进包，镜像由用户在应用内 `docker pull` / 导入 tar 获取
+   包的版本在脚本顶部钉死（`PROOT_VERSION` / `LIBTALLOC_VERSION` / `LIBSHMEM_VERSION`），
+   Termux 索引里的文件对不上就停下报错。升级运行时是显式动作：改版本号、换 `jniLibs`、
+   按新体积重记 `tools/apk-budget.tsv`，见
+   [decisions 第 37 节](decisions/2026-12.md)
 2. 跑八套桌面回归：EmuTest / TarTest / ImportTest / RegistryTest / SecTest / PortsTest /
    KbdTest / CfgTest
 3. `assembleRelease`，产物重命名为 `dualterm-<版本>.apk`，并附 `SHA256SUMS` 与
