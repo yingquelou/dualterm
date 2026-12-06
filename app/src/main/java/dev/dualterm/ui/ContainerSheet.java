@@ -211,7 +211,9 @@ public final class ContainerSheet {
         ((TextView) row.findViewById(R.id.row_subtitle)).setText(
                 sizeText + " · " + (kids.isEmpty()
                         ? activity.getString(R.string.sheet_no_children)
-                        : activity.getString(R.string.sheet_children_count, kids.size())));
+                        : kids.size() == 1
+                                ? activity.getString(R.string.sheet_children_one)
+                                : activity.getString(R.string.sheet_children_count, kids.size())));
 
         // 没有容器时点了也展开不出东西，箭头一律收着，别留下"▾ 打开却是空"的错觉
         row.setOnClickListener(v -> {

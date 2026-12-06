@@ -154,7 +154,9 @@ public final class SessionService extends Service {
         Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notif)
                 .setContentTitle(getString(R.string.notif_title))
-                .setContentText(getString(R.string.notif_text, count))
+                .setContentText(count == 1
+                        ? getString(R.string.notif_text_one)
+                        : getString(R.string.notif_text, count))
                 .setOngoing(true)
                 .setShowWhen(false)
                 .setContentIntent(pi);

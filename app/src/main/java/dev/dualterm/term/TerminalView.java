@@ -2431,7 +2431,9 @@ public class TerminalView extends View {
      * 光标不画、新输出看不见，很容易以为程序卡死。
      */
     private void drawScrollPill(Canvas canvas) {
-        String label = getContext().getString(R.string.scroll_back, scrollOffset);
+        String label = scrollOffset == 1
+                ? getContext().getString(R.string.scroll_back_one)
+                : getContext().getString(R.string.scroll_back, scrollOffset);
         uiPaint.setTextSize(sp(11));
         uiPaint.setColor(0xFF101014);
 

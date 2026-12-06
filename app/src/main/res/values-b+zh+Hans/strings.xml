@@ -233,7 +233,7 @@
     <string name="about_title">关于</string>
     <string name="about_usage">使用说明</string>
     <string name="about_ok">好的</string>
-    <string name="about_body">双态终端 DualTerm %1$s\n\n模式 A｜本地：直接 fork 应用沙箱内的 /system/bin/sh，可选 su 提权。共享 Android 内核与文件系统。\n\n模式 B｜容器：PRoot 用户态重定向，每个容器自带独立 rootfs（Alpine），容器内假 root、可 apk add 装包，不污染 Android。\n\n容器与镜像：镜像只是模板，容器从镜像物化一份可写 rootfs 后互相独立。管理命令只在 App 的「容器管理控制台」里执行（菜单 → 容器管理控制台），容器内不放任何脚本，因此不会和镜像自带的 docker 同名冲突，也没法被绕过。\n控制台支持：\n  docker ps [-a] / images / run / start / stop / rm / rmi / pull\n  docker load -i x.tar / import x.tar 名:标签\n内置 CLI 是子集，不支持 build / push / compose。\n\n镜像导入：认 docker save 的层叠包（manifest.json，含 .wh. 白化与多架构目录）和 docker export 的扁平 rootfs，也认 containerd/podman 的 OCI 布局；镜像架构必须与设备一致。\n\nDocker 后端需设备自带 root 与 dockerd，多数手机内核不支持，仅作实验开关。</string>
+    <string name="about_body">"双态终端 DualTerm %1$s\n\n模式 A｜本地：直接 fork 应用沙箱内的 /system/bin/sh，可选 su 提权。共享 Android 内核与文件系统。\n\n模式 B｜容器：PRoot 用户态重定向，每个容器自带独立 rootfs（Alpine），容器内假 root、可 apk add 装包，不污染 Android。\n\n容器与镜像：镜像只是模板，容器从镜像物化一份可写 rootfs 后互相独立。管理命令只在 App 的「容器管理控制台」里执行（菜单 → 容器管理控制台），容器内不放任何脚本，因此不会和镜像自带的 docker 同名冲突，也没法被绕过。\n控制台支持：\n  docker ps [-a] / images / run / start / stop / rm / rmi / pull\n  docker load -i x.tar / import x.tar 名:标签\n内置 CLI 是子集，不支持 build / push / compose。\n\n镜像导入：认 docker save 的层叠包（manifest.json，含 .wh. 白化与多架构目录）和 docker export 的扁平 rootfs，也认 containerd/podman 的 OCI 布局；镜像架构必须与设备一致。\n\nDocker 后端需设备自带 root 与 dockerd，多数手机内核不支持，仅作实验开关。"</string>
     <string name="fullscreen_exited">已退出全屏，会话保持运行</string>
     <string name="moved_to_background">已退到后台，会话保持运行（菜单 → 退出应用 可结束）</string>
     <string name="menu_back_a11y">返回上一级，%1$s</string>
@@ -257,6 +257,7 @@
     <string name="sheet_no_images_body">还没有镜像。\n\n点下面「拉取」下载一个（alpine 走官方 CDN / 镜像源，约 3MB），或用「导入」读入 docker save 的 tar。\n\n容器只能由镜像创建，所以这里先有镜像才有容器。</string>
     <string name="sheet_no_children">无容器</string>
     <string name="sheet_children_count">%1$d 个容器</string>
+    <string name="sheet_children_one">1 个容器</string>
     <string name="sheet_orphans">其他容器</string>
     <string name="sheet_orphans_sub">%1$d 个 · 来源镜像已不存在</string>
     <string name="state_running">运行中</string>
@@ -318,9 +319,9 @@
     <string name="detail_calculating">计算中…</string>
     <string name="detail_storage_path">存储路径</string>
     <string name="detail_login_shell">登录 shell</string>
-    <string name="detail_shell_note">%1$s  （来自 /etc/passwd，随镜像而定）</string>
+    <string name="detail_shell_note">"%1$s  （来自 /etc/passwd，随镜像而定）"</string>
     <string name="detail_tz">时区</string>
-    <string name="detail_tz_note">%1$s  （按手机时区，可被启动配置的 TZ 覆盖）</string>
+    <string name="detail_tz_note">"%1$s  （按手机时区，可被启动配置的 TZ 覆盖）"</string>
     <string name="detail_fixed_mounts">固定挂载</string>
     <string name="detail_image_cmd">镜像声明的启动命令</string>
     <string name="detail_image_cmd_none">镜像未声明（ENTRYPOINT / CMD 都为空）</string>
@@ -356,18 +357,18 @@
     <string name="detail_delete_image_busy">删除镜像（使用中）</string>
     <string name="detail_labels">标签（LABEL）</string>
     <string name="detail_exposed">声明端口</string>
-    <string name="detail_exposed_note">%1$s  （镜像声明，本应用不做端口映射：容器与宿主共用网络）</string>
+    <string name="detail_exposed_note">"%1$s  （镜像声明，本应用不做端口映射：容器与宿主共用网络）"</string>
     <string name="detail_declared_user">声明运行用户</string>
-    <string name="detail_user_note">%1$s  （镜像声明，本应用恒以 uid 0 启动）</string>
+    <string name="detail_user_note">"%1$s  （镜像声明，本应用恒以 uid 0 启动）"</string>
     <string name="detail_labels_more">\n… 还有 %1$d 条</string>
     <string name="detail_volumes_own_none">无专属绑定</string>
     <string name="detail_volumes_own_count">%1$d 条</string>
     <string name="detail_volumes_global_none">无</string>
     <string name="detail_volumes_global_count">%1$d 条（对所有容器生效）</string>
     <string name="detail_volumes_summary">本容器 %1$s · 全局 %2$s</string>
-    <string name="detail_pending_suffix"> · 有改动待应用</string>
+    <string name="detail_pending_suffix">" · 有改动待应用"</string>
     <string name="detail_mount_shared">（所有容器共用）</string>
-    <string name="detail_mount_host">  ←  宿主同名目录</string>
+    <string name="detail_mount_host">主机同名目录</string>
     <string name="detail_mount_nosdcard">（本机没有 /sdcard，未挂载）</string>
     <string name="detail_shell_no_passwd">/bin/sh（rootfs 里没有 /etc/passwd，回退）</string>
     <string name="detail_shell_missing">%1$s（rootfs 里不存在，实际回退 /bin/sh）</string>
@@ -381,8 +382,8 @@
     <string name="vol_title_global">容器绑定目录</string>
     <string name="vol_empty_scoped">这个容器还没有专属绑定。\n\n专属绑定只在 %1$s 启动时生效，不影响其它容器。\n全局绑定在菜单 → 容器 → 绑定目录里管理。</string>
     <string name="vol_empty_global">还没有绑定。\n\n绑定后，容器内的路径直接指向宿主真实目录——写进容器的文件就在手机上，不是复制一份。\n\n常用：宿主 /sdcard/Download → 容器 /mnt/download</string>
-    <string name="vol_tag_own">   · 本容器</string>
-    <string name="vol_tag_global">   · 全局（只读）</string>
+    <string name="vol_tag_own">"   · 本容器"</string>
+    <string name="vol_tag_global">"   · 全局（只读）"</string>
     <string name="vol_global_readonly">全局绑定在菜单 → 容器 → 绑定目录里改</string>
     <string name="vol_add_scoped">添加专属绑定</string>
     <string name="vol_add_global">添加绑定</string>
@@ -461,8 +462,8 @@
     <string name="ports_out_of_range">端口超出 1-65535：%1$d</string>
     <string name="ports_hint_recorded">已记录端口 %1$s（tcp）。\n</string>
     <string name="ports_hint_listen">在容器里让服务监听 0.0.0.0:%1$d（不要只听 127.0.0.1），然后：\n</string>
-    <string name="ports_hint_browser">  手机浏览器   http://127.0.0.1:%1$d\n</string>
-    <string name="ports_hint_lan">  同一局域网   http://&lt;手机 Wi-Fi IP&gt;:%1$d（路由器开了 AP 隔离就连不通）\n</string>
+    <string name="ports_hint_browser">"  手机浏览器   http://127.0.0.1:%1$d\n"</string>
+    <string name="ports_hint_lan">"  同一局域网   http://&lt;手机 Wi-Fi IP&gt;:%1$d（路由器开了 AP 隔离就连不通）\n"</string>
     <string name="ports_hint_root">提示：低于 1024 的端口需要 root 模式（菜单 → Root Shell），容器里的假 root 绑不上特权端口。\n</string>
     <string name="vol_state_missing">宿主路径不存在</string>
     <string name="vol_state_not_dir">不是目录</string>
@@ -524,13 +525,14 @@
     <string name="notif_channel_desc">终端会话在后台运行时保持唤醒</string>
     <string name="notif_title">终端会话运行中</string>
     <string name="notif_text">%1$d 个会话保持唤醒，切走后不会被冻结</string>
+    <string name="notif_text_one">1 个会话保持唤醒，切走后不会被冻结</string>
     <string name="bootstrap_no_proot">缺少本机架构（%1$s）的 proot 运行时\n请在工程根目录执行：bash scripts/fetch-runtime.sh %1$s\n（或 scripts\\fetch-runtime.ps1 -Abi %1$s）\n然后重新构建安装（本地模式不受影响）</string>
     <string name="pty_failed">无法创建伪终端（errno %1$d）</string>
     <string name="cli_unknown_cmd">docker: \'%1$s\' 不是本内置 CLI 支持的命令。\n%2$s</string>
-    <string name="cli_version">DualTerm 内置 docker CLI（PRoot 后端子集）\n Version:   1.8\n Runtime:   proot (fake root, filesystem isolation)\n API:       1.41 (compatible subset)\n 说明:      这不是真 dockerd，不支持 build/push/compose。\n</string>
+    <string name="cli_version">"DualTerm 内置 docker CLI（PRoot 后端子集）\n Version:   1.8\n Runtime:   proot (fake root, filesystem isolation)\n API:       1.41 (compatible subset)\n 说明：     这不是真 dockerd，不支持 build/push/compose。\n"</string>
     <string name="cli_info_storage">%1$s (镜像总占用)</string>
     <string name="cli_info_bind">%1$d 个全局目录</string>
-    <string name="cli_info_active_extra">（当前容器 %1$s 另有 %2$d 个专属）</string>
+    <string name="cli_info_active_extra">"（当前容器 %1$s 另有 %2$d 个专属）"</string>
     <string name="cli_images_empty">（还没有镜像）\n</string>
     <string name="cli_ps_up">Up (this session)</string>
     <string name="cli_ps_exited">Exited</string>
@@ -540,16 +542,16 @@
     <string name="cli_env_need_kv">docker: -e 需要 KEY=VALUE 形式，收到：%1$s\n</string>
     <string name="cli_no_remap">docker: 本后端不做端口重映射（-p %1$s）。\n容器和手机共用同一个网络栈，只能同端口直通：改成 -p %2$d:%2$d，再让服务在容器里监听 0.0.0.0:%2$d。\n</string>
     <string name="cli_volume_recorded">绑定目录已记为：%1$s（仅 %2$s）\n</string>
-    <string name="cli_volume_skipped">提示: 绑定 %1$s 被跳过：%2$s\n</string>
+    <string name="cli_volume_skipped">提示：绑定 %1$s 被跳过：%2$s\n</string>
     <string name="cli_created">已创建容器 %1$s（镜像 %2$s）\n</string>
     <string name="cli_start_mode_saved">启动方式已记为：</string>
     <string name="cli_start_mode_hint">（容器详情 → 启动配置 可改）\n</string>
-    <string name="cli_ignored_flags">提示: 这些参数本后端不支持，已忽略：%1$s\n</string>
+    <string name="cli_ignored_flags">提示：这些参数本后端不支持，已忽略：%1$s\n</string>
     <string name="cli_enter_hint">进入容器：容器管理 → 启动并切换（控制台只管增删，不接管终端）\n</string>
     <string name="cli_vol_host_missing">宿主路径不存在或不是目录：%1$s</string>
     <string name="cli_usage_start_stop">docker: 用法 docker %1$s NAME\n</string>
     <string name="cli_no_container">docker: 没有这个容器：%1$s\n</string>
-    <string name="cli_stop_ui_only">docker: 容器的启停由终端会话决定，控制台改不了。\n       请在 容器管理 → %1$s → 停止。\n</string>
+    <string name="cli_stop_ui_only">"docker: 容器的启停由终端会话决定，控制台改不了。\n       请在 容器管理 → %1$s → 停止。\n"</string>
     <string name="cli_start_ui_hint">%1$s\n启动 = 开一个该容器的终端：容器管理 → %1$s → 启动并切换。\n</string>
     <string name="cli_usage_rm">docker: 用法 docker rm [-f] NAME...\n</string>
     <string name="cli_rm_busy">docker: 容器 %1$s 还有运行中的会话，先在 容器管理 → %1$s → 停止，再删除\n</string>
@@ -560,21 +562,21 @@
     <string name="cli_usage_import">docker: 用法 docker import 文件.tar[.gz] [名:标签]\n</string>
     <string name="cli_file_missing">docker: 找不到文件：%1$s\n（容器里看到的路径要能对应到真实文件：/sdcard/... 需要存储权限，/root/... 是容器自己的 home）\n</string>
     <string name="cli_file_empty">docker: 文件是空的：%1$s\n</string>
-    <string name="cli_import_format">格式: %1$s\n</string>
-    <string name="cli_import_layers">层数: %1$d\n</string>
+    <string name="cli_import_format">格式：%1$s\n</string>
+    <string name="cli_import_layers">层数：%1$d\n</string>
     <string name="cli_import_done">已导入镜像 %1$s\n</string>
     <string name="cli_import_failed">docker: 导入失败：%1$s\n</string>
     <string name="cli_usage_pull">docker: 用法 docker pull 名[:标签]（如 alpine:3.21 / debian:12 / ghcr.io/owner/app:tag）\n</string>
     <string name="cli_pulled">Pulled %1$s\n</string>
     <string name="cli_pull_failed">docker: pull 失败：%1$s\n</string>
-    <string name="cli_mirror_show">镜像源设置\n  hub    %1$s\n  alpine %2$s\n\n设置：docker mirror hub docker.1ms.run\n恢复官方：docker mirror hub clear\n</string>
+    <string name="cli_mirror_show">"镜像源设置\n  hub    %1$s\n  alpine %2$s\n\n设置：docker mirror hub docker.1ms.run\n恢复官方：docker mirror hub clear\n"</string>
     <string name="cli_mirror_direct">官方直连</string>
     <string name="cli_mirror_official_hub">官方直连（registry-1.docker.io）</string>
     <string name="cli_mirror_official_alpine">官方直连（dl-cdn.alpinelinux.org）</string>
     <string name="cli_usage_mirror">docker: 用法 docker mirror [hub|alpine] [地址|clear]\n</string>
     <string name="cli_mirror_current">docker: %1$s 当前 %2$s\n用法 docker mirror %1$s &lt;地址|clear&gt;\n</string>
     <string name="cli_mirror_set">mirror %1$s → %2$s\n</string>
-    <string name="cli_help">用法: docker COMMAND\n\n容器\n  ps [-a]                  列出容器（-a 含已停止）\n  run [--name N] [-v h:g] [-p 端口] [-e K=V] [-w 目录] IMAGE [命令…]\n                           用镜像创建容器（进入：容器管理 → 启动并切换）；\n                           -e / -w / 命令 记为该容器的启动配置，下次进入生效；\n                           -v 宿主:容器 记为该容器的专属绑定（不动全局绑定）\n  rm NAME                  删除容器（不动镜像）\n  start / stop NAME        只给提示：启停在 容器管理 里做\n\n镜像\n  images                   列出镜像\n  pull 名[:标签]          拉镜像：alpine 版本走官方源（约 3MB），\n                           其余匿名拉取（gzip 层，几十 MB 起）；\n                           ghcr.io/owner/app 等公共 registry 可直连\n  load -i FILE [名]        导入 docker save 的 tar（含层叠/whiteout）\n  import FILE [名:标签]    导入 docker export 的扁平 rootfs tar\n  rmi IMAGE                删除镜像（有容器在用时拒绝）\n\n其他\n  mirror [hub|alpine] [地址|clear]\n                           查看或设置拉取镜像源（国内网络直连 Hub 失败时换源）\n  info / version / help\n\n说明: 这是 PRoot 容器，镜像只是模板，容器各自持有一份可写 rootfs；\n      这些命令只在 App 的「容器管理控制台」里可用，容器内没有 docker 命令，\n      所以不会和镜像自带的同名程序冲突。\n      不支持 build / push / compose / 网络管理。\n      -p 只收同端口直通（8080 或 8080:8080）：容器和手机共用网络栈，\n      没有 NAT 可做映射；容器内监听 0.0.0.0:8080，手机即可访问 127.0.0.1:8080。\n      导入的镜像架构必须与设备一致（如 arm64-v8a）。\n</string>
+    <string name="cli_help">"用法：docker COMMAND\n\n容器\n  ps [-a]                  列出容器（-a 含已停止）\n  run [--name N] [-v h:g] [-p 端口] [-e K=V] [-w 目录] IMAGE [命令…]\n                           用镜像创建容器（进入：容器管理 → 启动并切换）；\n                           -e / -w / 命令 记为该容器的启动配置，下次进入生效；\n                           -v 宿主:容器 记为该容器的专属绑定（不动全局绑定）\n  rm NAME                  删除容器（不动镜像）\n  start / stop NAME        只给提示：启停在 容器管理 里做\n\n镜像\n  images                   列出镜像\n  pull 名[:标签]          拉镜像：alpine 版本走官方源（约 3MB），\n                           其余匿名拉取（gzip 层，几十 MB 起）；\n                           ghcr.io/owner/app 等公共 registry 可直连\n  load -i FILE [名]        导入 docker save 的 tar（含层叠/whiteout）\n  import FILE [名:标签]    导入 docker export 的扁平 rootfs tar\n  rmi IMAGE                删除镜像（有容器在用时拒绝）\n\n其他\n  mirror [hub|alpine] [地址|clear]\n                           查看或设置拉取镜像源（国内网络直连 Hub 失败时换源）\n  info / version / help\n\n说明：这是 PRoot 容器，镜像只是模板，容器各自持有一份可写 rootfs；\n      这些命令只在 App 的「容器管理控制台」里可用，容器内没有 docker 命令，\n      所以不会和镜像自带的同名程序冲突。\n      不支持 build / push / compose / 网络管理。\n      -p 只收同端口直通（8080 或 8080:8080）：容器和手机共用网络栈，\n      没有 NAT 可做映射；容器内监听 0.0.0.0:8080，手机即可访问 127.0.0.1:8080。\n      导入的镜像架构必须与设备一致（如 arm64-v8a）。\n"</string>
     <string name="cli_err_prefix">docker: %1$s\n</string>
     <string name="ime_direct_hint">英文：字母逐键直发</string>
     <string name="ime_takeover_hint">中文：输入法接管键盘组词</string>
@@ -593,6 +595,7 @@
     <string name="sel_select_all">全选</string>
     <string name="sel_cancel">取消</string>
     <string name="scroll_back">↓ %1$d 行 · 回到底部</string>
+    <string name="scroll_back_one">↓ 1 行 · 回到底部</string>
     <string name="empty_hint">点左上角「本地 / 容器」开始 · 菜单在顶栏右上角</string>
     <string name="detail_start_config">启动配置</string>
     <string name="tar_mkdir_failed">无法创建目录：%1$s</string>

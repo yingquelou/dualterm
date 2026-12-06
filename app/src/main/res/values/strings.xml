@@ -129,7 +129,7 @@
     <string name="menu_quick_bar">Quick access bar…</string>
     <string name="menu_reset_keybar">Key bar: restore default keys</string>
     <string name="menu_keybar_rows">Key bar rows: %1$s</string>
-    <string name="menu_containers_count">Containers &amp; images (%1$d containers / %2$d images)</string>
+    <string name="menu_containers_count">Containers &amp; images (containers: %1$d · images: %2$d)</string>
     <string name="menu_console">Management console (docker commands)…</string>
     <string name="menu_import">Import image (docker save/export tar)…</string>
     <string name="menu_rebuild">Rebuild current container (wipe its rootfs)</string>
@@ -243,7 +243,7 @@
     <string name="about_title">About</string>
     <string name="about_usage">Usage guide</string>
     <string name="about_ok">OK</string>
-    <string name="about_body">DualTerm %1$s\n\nMode A | Local: forks /system/bin/sh inside the app sandbox, optionally elevated with su. Shares the Android kernel and filesystem.\n\nMode B | Container: PRoot redirects in user space; each container has its own rootfs (Alpine), fake root inside, apk add works, Android stays untouched.\n\nContainers and images: an image is just a template; a container materialises a writable rootfs and is independent.\nManagement commands run only in the app\'s Container console (menu → Container console); nothing is placed inside the container, so it neither clashes with a bundled docker nor can be bypassed.\nThe console supports:\n  docker ps [-a] / images / run / start / stop / rm / rmi / pull\n  docker load -i x.tar / import x.tar name:tag\nThe built-in CLI is a subset; build / push / compose are not supported.\n\nImage import: layered docker save archives (manifest.json, with .wh. whiteouts and multi-arch directories) and flat docker export rootfs, plus the containerd/podman OCI layout; the image architecture must match the device.\n\nThe Docker backend needs a rooted device with dockerd; most phone kernels do not support it, so it is experimental.</string>
+    <string name="about_body">"DualTerm %1$s\n\nMode A | Local: forks /system/bin/sh inside the app sandbox, optionally elevated with su. Shares the Android kernel and filesystem.\n\nMode B | Container: PRoot redirects in user space; each container has its own rootfs (Alpine), fake root inside, apk add works, Android stays untouched.\n\nContainers and images: an image is just a template; a container materialises a writable rootfs and is independent.\nManagement commands run only in the app\'s Container console (menu → Container console); nothing is placed inside the container, so it neither clashes with a bundled docker nor can be bypassed.\nThe console supports:\n  docker ps [-a] / images / run / start / stop / rm / rmi / pull\n  docker load -i x.tar / import x.tar name:tag\nThe built-in CLI is a subset; build / push / compose are not supported.\n\nImage import: layered docker save archives (manifest.json, with .wh. whiteouts and multi-arch directories) and flat docker export rootfs, plus the containerd/podman OCI layout; the image architecture must match the device.\n\nThe Docker backend needs a rooted device with dockerd; most phone kernels do not support it, so it is experimental."</string>
     <string name="fullscreen_exited">Left full screen; sessions keep running</string>
     <string name="moved_to_background">Moved to background; sessions keep running (menu → Quit app ends them)</string>
     <string name="menu_back_a11y">Back to top level, %1$s</string>
@@ -267,6 +267,7 @@
     <string name="sheet_no_images_body">No images yet.\n\nTap Pull below to download one (alpine comes from the official CDN / mirrors, about 3 MB), or Import a tar produced by docker save.\n\nContainers are created from images, so an image comes first.</string>
     <string name="sheet_no_children">no containers</string>
     <string name="sheet_children_count">%1$d containers</string>
+    <string name="sheet_children_one">1 container</string>
     <string name="sheet_orphans">Other containers</string>
     <string name="sheet_orphans_sub">%1$d · source image is gone</string>
     <string name="state_running">running</string>
@@ -328,9 +329,9 @@
     <string name="detail_calculating">Calculating…</string>
     <string name="detail_storage_path">Storage path</string>
     <string name="detail_login_shell">Login shell</string>
-    <string name="detail_shell_note">%1$s  (from /etc/passwd, depends on the image)</string>
+    <string name="detail_shell_note">"%1$s  (from /etc/passwd, depends on the image)"</string>
     <string name="detail_tz">Time zone</string>
-    <string name="detail_tz_note">%1$s  (follows the phone; TZ in the start config overrides it)</string>
+    <string name="detail_tz_note">"%1$s  (follows the phone; TZ in the start config overrides it)"</string>
     <string name="detail_fixed_mounts">Fixed mounts</string>
     <string name="detail_image_cmd">Image start command</string>
     <string name="detail_image_cmd_none">Not declared by the image (both ENTRYPOINT and CMD are empty)</string>
@@ -366,22 +367,22 @@
     <string name="detail_delete_image_busy">Delete image (in use)</string>
     <string name="detail_labels">Labels (LABEL)</string>
     <string name="detail_exposed">Exposed ports</string>
-    <string name="detail_exposed_note">%1$s  (declared by the image; this app does no port mapping — containers share the host network)</string>
+    <string name="detail_exposed_note">"%1$s  (declared by the image; this app does no port mapping — containers share the host network)"</string>
     <string name="detail_declared_user">Declared user</string>
-    <string name="detail_user_note">%1$s  (declared by the image; this app always starts as uid 0)</string>
+    <string name="detail_user_note">"%1$s  (declared by the image; this app always starts as uid 0)"</string>
     <string name="detail_labels_more">\n… %1$d more</string>
     <string name="detail_volumes_own_none">none specific</string>
     <string name="detail_volumes_own_count">%1$d</string>
     <string name="detail_volumes_global_none">none</string>
     <string name="detail_volumes_global_count">%1$d (applies to all containers)</string>
     <string name="detail_volumes_summary">This container %1$s · global %2$s</string>
-    <string name="detail_pending_suffix"> · changes pending</string>
-    <string name="detail_mount_shared">(shared by all containers)</string>
-    <string name="detail_mount_host">  ←  host directory of the same name</string>
-    <string name="detail_mount_nosdcard">（this device has no /sdcard; not mounted）</string>
-    <string name="detail_shell_no_passwd">/bin/sh（no /etc/passwd in the rootfs, fallback）</string>
-    <string name="detail_shell_missing">%1$s（not present in the rootfs, falls back to /bin/sh）</string>
-    <string name="detail_shell_unreadable">/bin/sh（could not read /etc/passwd）</string>
+    <string name="detail_pending_suffix">" · changes pending"</string>
+    <string name="detail_mount_shared">" (shared by all containers)"</string>
+    <string name="detail_mount_host">host directory of the same name</string>
+    <string name="detail_mount_nosdcard">" (this device has no /sdcard; not mounted)"</string>
+    <string name="detail_shell_no_passwd">/bin/sh" (no /etc/passwd in the rootfs, fallback)"</string>
+    <string name="detail_shell_missing">%1$s" (not present in the rootfs, falls back to /bin/sh)"</string>
+    <string name="detail_shell_unreadable">/bin/sh" (could not read /etc/passwd)"</string>
     <string name="detail_arch_unknown">Unreadable (no recognisable ELF in the rootfs)</string>
     <string name="detail_arch_same">%1$s · matches this device</string>
     <string name="detail_modify">Edit ›</string>
@@ -391,8 +392,8 @@
     <string name="vol_title_global">Container bind mounts</string>
     <string name="vol_empty_scoped">This container has no bind mounts of its own.\n\nIts own mounts apply only while %1$s starts and do not affect other containers.\nGlobal mounts are managed under menu → Containers → Bind mounts.</string>
     <string name="vol_empty_global">No bind mounts yet.\n\nOnce bound, a path inside the container points straight at a real host directory — files written there live on the phone, not as a copy.\n\nTypical: host /sdcard/Download → container /mnt/download</string>
-    <string name="vol_tag_own">   · this container</string>
-    <string name="vol_tag_global">   · global (read-only)</string>
+    <string name="vol_tag_own">"   · this container"</string>
+    <string name="vol_tag_global">"   · global (read-only)"</string>
     <string name="vol_global_readonly">Edit global mounts under menu → Containers → Bind mounts</string>
     <string name="vol_add_scoped">Add own mount</string>
     <string name="vol_add_global">Add mount</string>
@@ -471,8 +472,8 @@
     <string name="ports_out_of_range">Port out of 1-65535: %1$d</string>
     <string name="ports_hint_recorded">Recorded port %1$s (tcp).\n</string>
     <string name="ports_hint_listen">Inside the container, make the service listen on 0.0.0.0:%1$d (not just 127.0.0.1), then:\n</string>
-    <string name="ports_hint_browser">  phone browser   http://127.0.0.1:%1$d\n</string>
-    <string name="ports_hint_lan">  same LAN        http://&lt;phone Wi-Fi IP&gt;:%1$d (fails if the router has AP isolation)\n</string>
+    <string name="ports_hint_browser">"  phone browser   http://127.0.0.1:%1$d\n"</string>
+    <string name="ports_hint_lan">"  same LAN        http://&lt;phone Wi-Fi IP&gt;:%1$d (fails if the router has AP isolation)\n"</string>
     <string name="ports_hint_root">Note: ports below 1024 need root mode (menu → Root Shell); the container\'s fake root cannot bind privileged ports.\n</string>
     <string name="vol_state_missing">host path does not exist</string>
     <string name="vol_state_not_dir">not a directory</string>
@@ -534,13 +535,14 @@
     <string name="notif_channel_desc">Keeps terminal sessions awake while running in the background</string>
     <string name="notif_title">Terminal sessions running</string>
     <string name="notif_text">%1$d sessions stay awake and are not frozen after switching away</string>
+    <string name="notif_text_one">1 session stays awake and is not frozen after switching away</string>
     <string name="bootstrap_no_proot">Missing the proot runtime for this architecture (%1$s)\nIn the project root run: bash scripts/fetch-runtime.sh %1$s\n(or scripts\\fetch-runtime.ps1 -Abi %1$s)\nThen rebuild and install (local mode is unaffected)</string>
     <string name="pty_failed">Could not create a pseudo-terminal (errno %1$d)</string>
     <string name="cli_unknown_cmd">docker: \'%1$s\' is not a command of this built-in CLI.\n%2$s</string>
-    <string name="cli_version">DualTerm built-in docker CLI (PRoot backend subset)\n Version:   1.8\n Runtime:   proot (fake root, filesystem isolation)\n API:       1.41 (compatible subset)\n Note:      not a real dockerd; build/push/compose are not supported.\n</string>
+    <string name="cli_version">"DualTerm built-in docker CLI (PRoot backend subset)\n Version:   1.8\n Runtime:   proot (fake root, filesystem isolation)\n API:       1.41 (compatible subset)\n Note:      not a real dockerd; build/push/compose are not supported.\n"</string>
     <string name="cli_info_storage">%1$s (total image size)</string>
     <string name="cli_info_bind">%1$d global directories</string>
-    <string name="cli_info_active_extra"> (active container %1$s has %2$d more of its own)</string>
+    <string name="cli_info_active_extra">" (active container %1$s has %2$d more of its own)"</string>
     <string name="cli_images_empty">(no images yet)\n</string>
     <string name="cli_ps_up">Up (this session)</string>
     <string name="cli_ps_exited">Exited</string>
@@ -559,7 +561,7 @@
     <string name="cli_vol_host_missing">Host path does not exist or is not a directory: %1$s</string>
     <string name="cli_usage_start_stop">docker: usage: docker %1$s NAME\n</string>
     <string name="cli_no_container">docker: no such container: %1$s\n</string>
-    <string name="cli_stop_ui_only">docker: container start/stop is owned by terminal sessions; the console cannot change it.\n        Use Containers → %1$s → Stop.\n</string>
+    <string name="cli_stop_ui_only">"docker: container start/stop is owned by terminal sessions; the console cannot change it.\n        Use Containers → %1$s → Stop.\n"</string>
     <string name="cli_start_ui_hint">%1$s\nStart = open a terminal for that container: Containers → %1$s → Start &amp; switch.\n</string>
     <string name="cli_usage_rm">docker: usage: docker rm [-f] NAME...\n</string>
     <string name="cli_rm_busy">docker: container %1$s still has a running session; stop it under Containers → %1$s → Stop, then delete\n</string>
@@ -577,14 +579,14 @@
     <string name="cli_usage_pull">docker: usage: docker pull name[:tag] (e.g. alpine:3.21 / debian:12 / ghcr.io/owner/app:tag)\n</string>
     <string name="cli_pulled">Pulled %1$s\n</string>
     <string name="cli_pull_failed">docker: pull failed: %1$s\n</string>
-    <string name="cli_mirror_show">Image sources\n  hub    %1$s\n  alpine %2$s\n\nSet:    docker mirror hub docker.1ms.run\nRestore: docker mirror hub clear\n</string>
+    <string name="cli_mirror_show">"Image sources\n  hub    %1$s\n  alpine %2$s\n\nSet:    docker mirror hub docker.1ms.run\nRestore: docker mirror hub clear\n"</string>
     <string name="cli_mirror_direct">official direct</string>
     <string name="cli_mirror_official_hub">official direct (registry-1.docker.io)</string>
     <string name="cli_mirror_official_alpine">official direct (dl-cdn.alpinelinux.org)</string>
     <string name="cli_usage_mirror">docker: usage: docker mirror [hub|alpine] [address|clear]\n</string>
     <string name="cli_mirror_current">docker: %1$s currently %2$s\nusage: docker mirror %1$s &lt;address|clear&gt;\n</string>
     <string name="cli_mirror_set">mirror %1$s → %2$s\n</string>
-    <string name="cli_help">usage: docker COMMAND\n\nContainers\n  ps [-a]                  list containers (-a includes stopped)\n  run [--name N] [-v h:g] [-p port] [-e K=V] [-w dir] IMAGE [command…]\n                           create a container from an image (enter: Containers → Start &amp; switch);\n                           -e / -w / command become its start config, applied next time;\n                           -v host:container becomes its own bind mount (global mounts untouched)\n  rm NAME                  delete a container (image untouched)\n  start / stop NAME        hint only: start and stop belong to Containers\n\nImages\n  images                   list images\n  pull name[:tag]          pull: alpine versions come from the official source (about 3 MB),\n                           others are anonymous pulls (gzip layers, tens of MB up);\n                           public registries such as ghcr.io/owner/app are contacted directly\n  load -i FILE [name]      import a docker save tar (layers / whiteouts included)\n  import FILE [name:tag]   import a flat rootfs tar from docker export\n  rmi IMAGE                delete an image (refused while a container uses it)\n\nOther\n  mirror [hub|alpine] [address|clear]\n                           show or set pull sources (switch when the Hub is unreachable)\n  info / version / help\n\nNote: this is a PRoot container; an image is only a template and each container keeps its own writable rootfs.\n      These commands exist only in the app\'s Container console; there is no docker binary inside the container,\n      so nothing clashes with a program of the same name in the image.\n      build / push / compose and network management are not supported.\n      -p accepts same-port passthrough only (8080 or 8080:8080): container and phone share the network stack,\n      so there is no NAT to map through; listen on 0.0.0.0:8080 inside and reach 127.0.0.1:8080 on the phone.\n      An imported image\'s architecture must match the device (e.g. arm64-v8a).\n</string>
+    <string name="cli_help">"usage: docker COMMAND\n\nContainers\n  ps [-a]                  list containers (-a includes stopped)\n  run [--name N] [-v h:g] [-p port] [-e K=V] [-w dir] IMAGE [command…]\n                           create a container from an image (enter: Containers → Start &amp; switch);\n                           -e / -w / command become its start config, applied next time;\n                           -v host:container becomes its own bind mount (global mounts untouched)\n  rm NAME                  delete a container (image untouched)\n  start / stop NAME        hint only: start and stop belong to Containers\n\nImages\n  images                   list images\n  pull name[:tag]          pull: alpine versions come from the official source (about 3 MB),\n                           others are anonymous pulls (gzip layers, tens of MB up);\n                           public registries such as ghcr.io/owner/app are contacted directly\n  load -i FILE [name]      import a docker save tar (layers / whiteouts included)\n  import FILE [name:tag]   import a flat rootfs tar from docker export\n  rmi IMAGE                delete an image (refused while a container uses it)\n\nOther\n  mirror [hub|alpine] [address|clear]\n                           show or set pull sources (switch when the Hub is unreachable)\n  info / version / help\n\nNote: this is a PRoot container; an image is only a template and each container keeps its own writable rootfs.\n      These commands exist only in the app\'s Container console; there is no docker binary inside the container,\n      so nothing clashes with a program of the same name in the image.\n      build / push / compose and network management are not supported.\n      -p accepts same-port passthrough only (8080 or 8080:8080): container and phone share the network stack,\n      so there is no NAT to map through; listen on 0.0.0.0:8080 inside and reach 127.0.0.1:8080 on the phone.\n      An imported image\'s architecture must match the device (e.g. arm64-v8a).\n"</string>
     <string name="cli_err_prefix">docker: %1$s\n</string>
     <string name="ime_direct_hint">English: letters go straight through</string>
     <string name="ime_takeover_hint">Chinese: the IME takes over key composition</string>
@@ -603,6 +605,7 @@
     <string name="sel_select_all">Select all</string>
     <string name="sel_cancel">Cancel</string>
     <string name="scroll_back">↓ %1$d lines · back to bottom</string>
+    <string name="scroll_back_one">↓ 1 line · back to bottom</string>
     <string name="empty_hint">Tap Local / Container at top left to start · menu is at the top right</string>
     <string name="detail_start_config">Start config</string>
     <string name="tar_mkdir_failed">Cannot create directory: %1$s</string>

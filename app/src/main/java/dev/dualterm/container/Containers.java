@@ -452,6 +452,7 @@ public final class Containers {
             deleteRecursive(dir, containersDir(ctx));
         }
         // 新建时 dir 还不存在，按父目录问空间
+        Fs.ensureDir(containersDir(ctx));
         ensureSpace(ctx, containersDir(ctx), sizeOf(ctx, img));
         Fs.ensureDir(rootfs);
         copyTree(img.rootfs, rootfs);
@@ -567,12 +568,30 @@ public final class Containers {
         if (need <= 0) {
             return;
         }
-        long free = new android.os.StatFs(under.getAbsolutePath()).getAvailableBytes();
+        long free = freeBytes(under);
         long slack = 8L * 1024 * 1024;
         if (free < need + slack) {
             throw new IOException(ctx.getString(R.string.container_no_space,
                     humanSize(need), humanSize(free)));
         }
+    }
+
+    /**
+     * 该目录所在分区的剩余字节。
+     *
+     * <p>{@link android.os.StatFs} 对**不存在**的路径直接抛
+     * {@code IllegalArgumentException("Invalid path: …")}。首次建容器时
+     * {@code files/container/containers} 还没被建出来（一个容器都没有就不存在），
+     * 直接拿它 stat 就是一次必现的崩溃——报错还是一条英文技术串，
+     * 用户只看到「建立容器失败」。所以先向上找到存在的祖先，再问它所属分区。
+     */
+    private static long freeBytes(File dir) {
+        File probe = dir;
+        while (probe != null && !probe.exists()) {
+            probe = probe.getParentFile();
+        }
+        File at = probe == null ? dir : probe;
+        return new android.os.StatFs(at.getAbsolutePath()).getAvailableBytes();
     }
 
     public static boolean remove(Context ctx, String name) {

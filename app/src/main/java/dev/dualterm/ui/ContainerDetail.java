@@ -393,7 +393,9 @@ public final class ContainerDetail {
         sb.append("/root  ←  ").append(item.home(activity).getAbsolutePath());
         sb.append("\n/tmp  ←  ").append(ContainerBootstrap.tmpDir(activity).getAbsolutePath())
                 .append(getString(R.string.detail_mount_shared));
-        sb.append("\n/dev /proc /sys").append(getString(R.string.detail_mount_host));
+        // 排版用的空格写在代码里：资源字符串首尾空白会被 aapt 吃掉，
+        // 之前「← 」放在 values 里，渲染出来就成了 `/sys← 主機同名目錄`
+        sb.append("\n/dev /proc /sys  ←  ").append(getString(R.string.detail_mount_host));
         sb.append("\n/sdcard  ←  /sdcard")
                 .append(new File("/sdcard").exists() ? "" : getString(R.string.detail_mount_nosdcard));
         return sb.toString();
