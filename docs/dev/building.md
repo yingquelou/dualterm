@@ -52,8 +52,8 @@ bash tools/build.sh clean          # 只清 app/build，不动 .toolchain 里的
 
 ## 测试
 
-桌面回归八套、真机冒烟与人工手测的分工、跑法与结果归档，统一在 [testing.md](testing.md)。
-发布流水线在打包前会跑全八套桌面回归，任一失败即中止。
+桌面回归九套、真机冒烟与人工手测的分工、跑法与结果归档，统一在 [testing.md](testing.md)。
+发布流水线在打包前会跑全九套桌面回归，任一失败即中止。
 
 ## 发布
 
@@ -76,8 +76,8 @@ git push origin v3.6.0
    Termux 索引里的文件对不上就停下报错。升级运行时是显式动作：改版本号、换 `jniLibs`、
    按新体积重记 `tools/apk-budget.tsv`，见
    [decisions 第 37 节](decisions/2026-12.md)
-2. 跑八套桌面回归：EmuTest / TarTest / ImportTest / RegistryTest / SecTest / PortsTest /
-   KbdTest / CfgTest
+2. 跑九套桌面回归：EmuTest / TarTest / ImportTest / RegistryTest / SecTest / PortsTest /
+   KbdTest / CfgTest / PathTest
 3. `assembleRelease`，产物重命名为 `dualterm-<版本>.apk`，并附 `SHA256SUMS` 与
    `BUILDINFO.txt`（由 `tools/make-buildinfo.sh` 生成：commit / tag / worktree 是否干净 /
    JDK / Gradle / platform / build-tools / NDK / APK 摘要 / 两个 ABI 的 proot 指纹）。

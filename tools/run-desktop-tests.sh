@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 八套桌面回归，CI 与本地共用一份命令。
+# 九套桌面回归，CI 与本地共用一份命令。
 #
 # 以前这段只写在 release.yml 里，等于「只有打 tag 才验」；push 触发的 CI
 # 要跑同一套，复制一份必然漂移（漏一个测试类就是一次「CI 绿、发版红」）。
@@ -58,7 +58,7 @@ esac
 
 # 存储层会用字符串资源（错误消息要进 res/values 才过 i18n 门禁），而 R 是 AAPT
 # 生成的、源码里不存在——桌面回归因此需要一份桩。只生成键名，值不重要：
-# 这些类在这八套里只被编译、不被执行（真调 getString 需要 Context，测试不提供）。
+# 这些类在这九套里只被编译、不被执行（真调 getString 需要 Context，测试不提供）。
 mkdir -p "$TMP_ARG/stub/dev/dualterm"
 {
   echo 'package dev.dualterm;'
@@ -75,7 +75,7 @@ mkdir -p "$TMP_ARG/stub/dev/dualterm"
 } > "$TMP_ARG/stub/dev/dualterm/R.java"
 
 # EmuTest 是纯 Java，其余七套需要 android.jar 只为类加载（桩方法不被调用）
-for t in EmuTest SecTest TarTest ImportTest PortsTest RegistryTest KbdTest CfgTest; do
+for t in EmuTest SecTest TarTest ImportTest PortsTest RegistryTest KbdTest CfgTest PathTest; do
   d="$TMP_ARG/$t"
   mkdir -p "$d"
   echo "== $t =="
@@ -85,4 +85,4 @@ for t in EmuTest SecTest TarTest ImportTest PortsTest RegistryTest KbdTest CfgTe
   java -Dfile.encoding=UTF-8 -cp "$d$SEP$AJ" "$t"
 done
 
-echo "桌面回归：八套全部通过"
+echo "桌面回归：九套全部通过"

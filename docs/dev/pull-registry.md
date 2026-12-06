@@ -1,6 +1,6 @@
 # docker pull 泛化：Docker Hub 官方镜像子集（设计定稿）
 
-状态：已实现并实机验证（2026-11）。RegistryTest 99 用例 + 其余各套全绿（现共八套）；
+状态：已实现并实机验证（2026-11）。RegistryTest 99 用例 + 其余各套全绿（现共九套）；
 实机（官方 Hub 被 DNS 污染的网络）：alpine 换清华源 12s、debian:12 经
 dockerproxy.net 约 50s、busybox:1.36/1.37 经 1ms / daocloud（realm token）
 45s / 23s 拉完；digest 拒绝、镜像物化容器、rm 守卫、clear 恢复官方均过。
@@ -213,9 +213,11 @@ pull 说「已存在（先 docker rmi）」，rmi 又说「镜像不存在」。
 
 - `DockerCli.pull`：用法提示 `docker pull [alpine:]TAG` → `docker pull 名[:标签]`，
   help 文案补一行「官方源之外的镜像走 Docker Hub（匿名，gzip 层）」。
-- `MainActivity.showPullDialog`：标题「拉取镜像」，hint 改
-  「镜像名，如 debian:12 / alpine:3.21」，默认值 `debian:12`；
-  说明文案按输入分支（alpine → 官方 CDN 约 3MB；其它 → Docker Hub，
+- `MainActivity.showPullDialog`（现已迁至 `ui/ContainerDialogs`）：标题「拉取镜像」，hint
+  「镜像名，如 debian:12 / alpine:3.21」；**不预填**（2026-12 撤掉了 `alpine:3.21` 与更早的
+  `debian:12`——hint 已经给了例子，预填只会让人先删掉它；且原样点确定会真拉一个镜像）。
+  空输入在按钮处拦下并提示 `pull_need_name`，不再靠 `Containers.pull` 的空值默认走
+  `latest`；说明文案按输入分支（alpine → 官方 CDN 约 3MB；其它 → Docker Hub，
   提示几十 MB 起步）。overlay 复用不动。
 - `docs/containers.md`、`docs/usage.md`、`docs/dev/roadmap.md` 行为实现后同步。
 

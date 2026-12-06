@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
+import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -24,6 +25,7 @@ import dev.dualterm.container.ContainerRuntime;
 import dev.dualterm.container.Containers;
 import dev.dualterm.container.ImageImporter;
 import dev.dualterm.container.Volumes;
+import dev.dualterm.util.StoragePath;
 
 /**
  * 容器 / 镜像 / 绑定目录的对话框集合（从 MainActivity 拆出）。
@@ -39,6 +41,9 @@ public final class ContainerDialogs {
 
     /** 从 tar 导入镜像时向系统文件选择器发起的请求码。 */
     public static final int REQ_IMPORT_TAR = 3301;
+
+    /** 绑定目录里点「浏览」时向系统目录选择器发起的请求码。 */
+    public static final int REQ_VOLUME_DIR = 3302;
 
     /** 宿主只提供行为，不提供视图。 */
     public interface Host {
@@ -109,6 +114,14 @@ public final class ContainerDialogs {
 
     /** 当前打开的容器管理面板：删除 / 新建 / 拉取完成后要就地重绘，已收起则忽略。 */
     private ContainerSheet sheet;
+
+    /**
+     * 刚点过「浏览」的宿主路径输入框：目录选择器回来时往这里回填。
+     *
+     * <p>选择器是另一个 Activity，对话框在它后面一直开着，所以回填目标要跨这一趟
+     * 记住；对话框关掉（或换了目标）就置空，免得往已销毁的视图上写。
+     */
+    private EditText pendingVolumeHost;
 
     public ContainerDialogs(Host host) {
         this.host = host;
@@ -278,10 +291,29 @@ public final class ContainerDialogs {
         hostLabel.setTextSize(12);
         hostLabel.setTextColor(0xFF9AA0AE);
 
+        // 两个路径都不预填：hint 里的 /sdcard/Download 只是个样子，填成默认值会让人以为
+        // 挂载已经选好了。宿主路径本来就必须由用户指定，容器路径留空则按宿主同名目录。
         final EditText hostInput = new EditText(ctx);
         hostInput.setHint("/sdcard/Download");
-        hostInput.setText("/sdcard/Download");
         hostInput.setSingleLine(true);
+
+        // 除了手打，还能用系统目录选择器挑一个：绑定要的是真实宿主路径，而在手机上把
+        // /storage/emulated/0/... 一字一字敲对是最容易出错的一段。选完把 content:// 树
+        // URI 还原成路径回填（见 util/StoragePath），输入框仍可改。
+        TextView browse = new TextView(ctx);
+        browse.setText(R.string.vol_browse);
+        browse.setTextSize(13);
+        browse.setTextColor(0xFF7CE38B);
+        browse.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        browse.setPadding((int) (12 * density), 0, (int) (4 * density), 0);
+        browse.setClickable(true);
+        browse.setFocusable(true);
+        browse.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickVolumeDir(hostInput);
+            }
+        });
 
         TextView guestLabel = new TextView(ctx);
         guestLabel.setText(R.string.vol_guest_label);
@@ -291,11 +323,37 @@ public final class ContainerDialogs {
 
         final EditText guest = new EditText(ctx);
         guest.setHint("/mnt/download");
-        guest.setText("/mnt/download");
         guest.setSingleLine(true);
 
+        LinearLayout hostRow = new LinearLayout(ctx);
+        hostRow.setOrientation(LinearLayout.HORIZONTAL);
+        hostRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        hostRow.addView(hostInput, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        hostRow.addView(browse);
+
+        // 常用的四个公共目录给成一排直达：选择器打不开存储根与 Download 根（Android 11+
+        // 的隐私限制，见 decisions 第 39 节），而这几个恰好是最常绑的，让它们一按就到。
+        LinearLayout common = new LinearLayout(ctx);
+        common.setOrientation(LinearLayout.HORIZONTAL);
+        common.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView commonLabel = new TextView(ctx);
+        commonLabel.setText(R.string.vol_common_label);
+        commonLabel.setTextSize(12);
+        commonLabel.setTextColor(0xFF9AA0AE);
+        common.addView(commonLabel);
+        common.addView(quickDir(R.string.vol_common_download,
+                android.os.Environment.DIRECTORY_DOWNLOADS, hostInput, density));
+        common.addView(quickDir(R.string.vol_common_dcim,
+                android.os.Environment.DIRECTORY_DCIM, hostInput, density));
+        common.addView(quickDir(R.string.vol_common_pictures,
+                android.os.Environment.DIRECTORY_PICTURES, hostInput, density));
+        common.addView(quickDir(R.string.vol_common_documents,
+                android.os.Environment.DIRECTORY_DOCUMENTS, hostInput, density));
+
         box.addView(hostLabel);
-        box.addView(hostInput);
+        box.addView(hostRow);
+        box.addView(common);
         box.addView(guestLabel);
         box.addView(guest);
 
@@ -307,49 +365,143 @@ public final class ContainerDialogs {
             box.addView(note);
         }
 
-        new AlertDialog.Builder(ctx)
+        final AlertDialog dialog = new AlertDialog.Builder(ctx)
                 .setTitle(scoped
                         ? ctx.getString(R.string.vol_add_title_scoped, container)
                         : ctx.getString(R.string.vol_add_title_global))
                 .setView(box)
                 .setNegativeButton(R.string.button_cancel, null)
-                .setPositiveButton(R.string.vol_add_confirm, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        String hostPath = hostInput.getText().toString().trim();
-                        String guestPath = guest.getText().toString().trim();
-                        if (hostPath.isEmpty()) {
-                            host.toast(ctx.getString(R.string.vol_err_host_empty));
-                            return;
-                        }
-                        File hostFile = new File(hostPath);
-                        if (!hostFile.exists()) {
-                            host.toast(ctx.getString(R.string.vol_err_host_missing, hostPath));
-                            return;
-                        }
-                        if (!hostFile.isDirectory()) {
-                            host.toast(ctx.getString(R.string.vol_err_host_not_dir, hostPath));
-                            return;
-                        }
-                        if (!guestPath.isEmpty() && !guestPath.startsWith("/")) {
-                            host.toast(ctx.getString(R.string.vol_err_guest_abs));
-                            return;
-                        }
-                        if ((hostPath.startsWith("/sdcard") || hostPath.startsWith("/storage"))
-                                && !host.allFilesAccess()) {
-                            host.toast(ctx.getString(R.string.vol_hint_no_all_files));
-                        } else if (!hostFile.canRead()) {
-                            host.toast(ctx.getString(R.string.vol_hint_unreadable));
-                        }
-                        Volumes.add(host.context(), container, hostPath, guestPath);
-                        markVolumesPending(container);
-                        host.toast(ctx.getString(R.string.vol_added));
-                        if (onChanged != null) {
-                            onChanged.run();
-                        }
-                    }
-                })
-                .show();
+                .setPositiveButton(R.string.vol_add_confirm, null)
+                .create();
+        // 校验失败不关窗：字段现在是空的（不再预填），填错一次就被关掉等于让用户从头再填。
+        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
+            @Override
+            public void onShow(DialogInterface d) {
+                pendingVolumeHost = hostInput;
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                String hostPath = hostInput.getText().toString().trim();
+                                String guestPath = guest.getText().toString().trim();
+                                if (hostPath.isEmpty()) {
+                                    host.toast(ctx.getString(R.string.vol_err_host_empty));
+                                    return;
+                                }
+                                File hostFile = new File(hostPath);
+                                if (!hostFile.exists()) {
+                                    host.toast(ctx.getString(R.string.vol_err_host_missing, hostPath));
+                                    return;
+                                }
+                                if (!hostFile.isDirectory()) {
+                                    host.toast(ctx.getString(R.string.vol_err_host_not_dir, hostPath));
+                                    return;
+                                }
+                                if (!guestPath.isEmpty() && !guestPath.startsWith("/")) {
+                                    host.toast(ctx.getString(R.string.vol_err_guest_abs));
+                                    return;
+                                }
+                                if (isExternalHostPath(hostPath) && !host.allFilesAccess()) {
+                                    host.toast(ctx.getString(R.string.vol_hint_no_all_files));
+                                } else if (!hostFile.canRead()) {
+                                    host.toast(ctx.getString(R.string.vol_hint_unreadable));
+                                }
+                                Volumes.add(host.context(), container, hostPath, guestPath);
+                                markVolumesPending(container);
+                                host.toast(ctx.getString(R.string.vol_added));
+                                if (onChanged != null) {
+                                    onChanged.run();
+                                }
+                                dialog.dismiss();
+                            }
+                        });
+            }
+        });
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface d) {
+                if (pendingVolumeHost == hostInput) {
+                    pendingVolumeHost = null;
+                }
+            }
+        });
+        dialog.show();
+    }
+
+    /**
+     * 开系统目录选择器挑宿主目录。
+     *
+     * <p>用 SAF 的 {@code ACTION_OPEN_DOCUMENT_TREE}：它本身不需要存储权限，用户点哪
+     * 就是哪；选完把树 URI 还原成绝对路径回填。还原不出来的（网盘、第三方 provider）
+     * 只提示手动输入——那种位置本来也没有可绑的宿主路径。
+     */
+    private void pickVolumeDir(final EditText target) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        pendingVolumeHost = target;
+        try {
+            host.startForResult(intent, REQ_VOLUME_DIR);
+        } catch (Exception e) {
+            pendingVolumeHost = null;
+            host.toast(host.context().getString(R.string.vol_no_picker, describe(e)));
+        }
+    }
+
+    /** 目录选择器回来：还原成宿主路径并回填到当初点「浏览」的那个输入框。 */
+    private void applyPickedVolumeDir(Uri treeUri) {
+        final EditText target = pendingVolumeHost;
+        if (target == null) {
+            return;
+        }
+        final Context ctx = host.context();
+        String path = StoragePath.fromTreeUri(ctx, treeUri);
+        if (path == null) {
+            host.toast(ctx.getString(R.string.vol_pick_unmapped));
+            return;
+        }
+        target.setText(path);
+        target.setSelection(path.length());
+        // 选完再提一句「没有所有文件访问」比等到点确定更及时：此时用户刚表明要挂这个目录，
+        // 而缺了那个权限容器里只会看到一个空目录。
+        if (isExternalHostPath(path) && !host.allFilesAccess()) {
+            host.toast(ctx.getString(R.string.vol_hint_no_all_files));
+        }
+    }
+
+    /** 手机存储上的路径（/sdcard、/storage/...）：读它需要「所有文件访问」。 */
+    private static boolean isExternalHostPath(String path) {
+        return path.startsWith("/sdcard") || path.startsWith("/storage");
+    }
+
+    /** 一个「常用目录」直达链接：点了就把该公共目录的真实路径填进宿主路径框。 */
+    private static TextView quickDir(int labelRes, String dirName, final EditText target,
+                                     float density) {
+        final String path = publicDir(dirName);
+        TextView tv = new TextView(target.getContext());
+        tv.setText(labelRes);
+        tv.setTextSize(12);
+        tv.setTextColor(0xFF7CE38B);
+        tv.setPadding((int) (10 * density), 0, 0, 0);
+        tv.setClickable(true);
+        tv.setFocusable(true);
+        tv.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                target.setText(path);
+                target.setSelection(path.length());
+            }
+        });
+        return tv;
+    }
+
+    /** 公共目录的真实路径（Download / DCIM / Pictures / Documents）。 */
+    @SuppressWarnings("deprecation") // getExternalStoragePublicDirectory：API 29 起过时，返回值仍是该目录的真实路径
+    private static String publicDir(String name) {
+        File dir = android.os.Environment.getExternalStoragePublicDirectory(name);
+        if (dir != null) {
+            return dir.getAbsolutePath();
+        }
+        File base = android.os.Environment.getExternalStorageDirectory();
+        return base == null ? "" : base.getAbsolutePath() + "/" + name;
     }
 
     /* -------------------- 容器管理 -------------------- */
@@ -765,21 +917,37 @@ public final class ContainerDialogs {
         final EditText input = new EditText(ctx);
         input.setSingleLine(true);
         input.setHint(R.string.pull_name_hint);
-        input.setText("alpine:3.21");
+        // 这里不预填镜像名：hint 里已经给了三个例子，预填等于让用户先把示例删掉才能输入自己的，
+        // 而且「原样点确定」会真拉下一个 3MB 镜像。空值的语义在 Containers.pull 里是 latest，
+        // 没了预填就得在门口拦一次，否则空着点确定会静默拉 alpine:latest。
         String hub = Containers.hubMirror(ctx);
-        new AlertDialog.Builder(ctx)
+        final AlertDialog dialog = new AlertDialog.Builder(ctx)
                 .setTitle(R.string.pull_title)
                 .setMessage(ctx.getString(R.string.pull_body,
                         hub.isEmpty() ? ctx.getString(R.string.mirror_official) : hub))
                 .setView(input)
                 .setNegativeButton(R.string.button_cancel, null)
-                .setPositiveButton(R.string.sheet_pull, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        pullImageAsync(input.getText().toString().trim());
-                    }
-                })
-                .show();
+                .setPositiveButton(R.string.sheet_pull, null)
+                .create();
+        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
+            @Override
+            public void onShow(DialogInterface d) {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                String tag = input.getText().toString().trim();
+                                if (tag.isEmpty()) {
+                                    host.toast(ctx.getString(R.string.pull_need_name));
+                                    return;
+                                }
+                                dialog.dismiss();
+                                pullImageAsync(tag);
+                            }
+                        });
+            }
+        });
+        dialog.show();
     }
 
     /** 换源设置：Hub 与 Alpine 两个源各一个输入框，留空=恢复官方直连。 */
@@ -902,6 +1070,13 @@ public final class ContainerDialogs {
      * 文件选择器回来的结果。不是导入请求或用户取消就返回 false，由宿主继续处理。
      */
     public boolean handleResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_VOLUME_DIR) {
+            // 取消也算处理过：这条请求归绑定目录，宿主不必再猜
+            if (resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
+                applyPickedVolumeDir(data.getData());
+            }
+            return true;
+        }
         if (requestCode != REQ_IMPORT_TAR || resultCode != android.app.Activity.RESULT_OK
                 || data == null) {
             return false;

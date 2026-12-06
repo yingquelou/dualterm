@@ -407,6 +407,14 @@
     <string name="vol_err_guest_abs">容器內路徑必須以 / 開頭</string>
     <string name="vol_hint_no_all_files">提示：未授予「所有檔案存取」，容器裡可能看到空目錄（選單 → 儲存權限）</string>
     <string name="vol_hint_unreadable">提示：應用程式無權讀取該目錄，容器裡會回報 Permission denied</string>
+    <string name="vol_browse">瀏覽…</string>
+    <string name="vol_common_label">常用：</string>
+    <string name="vol_common_download">下載</string>
+    <string name="vol_common_dcim">相機</string>
+    <string name="vol_common_pictures">圖片</string>
+    <string name="vol_common_documents">文件</string>
+    <string name="vol_no_picker">沒有可用的目錄選擇器：%1$s</string>
+    <string name="vol_pick_unmapped">該位置沒有對應的主機路徑，請手動輸入</string>
     <string name="vol_added">已新增，登記為待套用（狀態列會顯示筆數）</string>
     <string name="dlg_stopped">已停止 %1$s</string>
     <string name="dlg_del_container_title">刪除容器 %1$s</string>
@@ -428,6 +436,7 @@
     <string name="dlg_del_image_body">已存在的容器自帶 rootfs 副本，不受影響。</string>
     <string name="dlg_image_deleted">已刪除映像 %1$s</string>
     <string name="pull_name_hint">映像名稱，例如 debian:12 / alpine:3.21 / ghcr.io/owner/app:tag</string>
+    <string name="pull_need_name">請先輸入映像名稱</string>
     <string name="pull_title">拉取映像</string>
     <string name="pull_body">alpine：從官方 CDN 或映像來源下載 minirootfs（約 3MB）。\n其餘：匿名拉取（數十 MB 起，層壓縮僅支援 gzip）。\nghcr.io / quay.io 等公共 registry 直連，不走 Hub 映像來源；私有倉庫與自架（帶連接埠）registry 不支援。\n目前 Hub 來源：%1$s（可在「映像來源設定」裡換來源）</string>
     <string name="mirror_l1">Docker Hub 映像來源（留空=官方直連）\n例如：docker.1ms.run</string>

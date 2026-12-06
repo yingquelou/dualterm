@@ -417,6 +417,14 @@
     <string name="vol_err_guest_abs">The container path must start with /</string>
     <string name="vol_hint_no_all_files">Note: \"All files access\" is not granted; the container may see an empty directory (menu → Storage access)</string>
     <string name="vol_hint_unreadable">Note: the app cannot read that directory; the container will report Permission denied</string>
+    <string name="vol_browse">Browse…</string>
+    <string name="vol_common_label">Common:</string>
+    <string name="vol_common_download">Download</string>
+    <string name="vol_common_dcim">Camera</string>
+    <string name="vol_common_pictures">Pictures</string>
+    <string name="vol_common_documents">Documents</string>
+    <string name="vol_no_picker">No folder picker available: %1$s</string>
+    <string name="vol_pick_unmapped">That location has no host path — type the path instead</string>
     <string name="vol_added">Added; marked pending (the status line shows the count)</string>
     <string name="dlg_stopped">Stopped %1$s</string>
     <string name="dlg_del_container_title">Delete container %1$s</string>
@@ -438,6 +446,7 @@
     <string name="dlg_del_image_body">Existing containers keep their own rootfs copy and are unaffected.</string>
     <string name="dlg_image_deleted">Deleted image %1$s</string>
     <string name="pull_name_hint">Image name, e.g. debian:12 / alpine:3.21 / ghcr.io/owner/app:tag</string>
+    <string name="pull_need_name">Type an image name first</string>
     <string name="pull_title">Pull image</string>
     <string name="pull_body">alpine: downloads a minirootfs from the official CDN or a mirror (about 3 MB).\nOthers: anonymous pull (tens of MB up; only gzip layer compression).\nPublic registries such as ghcr.io / quay.io are contacted directly, not through the Hub mirror; private and self-hosted registries (with a port) are not supported.\nCurrent Hub source: %1$s (switch it under Image source settings)</string>
     <string name="mirror_l1">Docker Hub mirror (empty = direct official)\ne.g. docker.1ms.run</string>

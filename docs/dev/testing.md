@@ -4,7 +4,7 @@
 
 | 层 | 手段 | 覆盖什么 | 什么时候跑 | 结果记在哪 |
 |---|---|---|---|---|
-| 桌面回归 | 桌面 JVM 跑八套 `tools/*Test.java` | 仿真器语义、解包、ref 解析、注入转义、端口解析、键步骤逻辑 | 每次改动相关模块；CI 打包前全跑 | 终端打印 `ALL PASS` / `n PASS`，失败即阻断发布 |
+| 桌面回归 | 桌面 JVM 跑九套 `tools/*Test.java` | 仿真器语义、解包、ref 解析、注入转义、端口解析、键步骤逻辑 | 每次改动相关模块；CI 打包前全跑 | 终端打印 `ALL PASS` / `n PASS`，失败即阻断发布 |
 | 真机冒烟 | adb 注入 + `logcat`（tag `DualTerm`，`out#` 逐块） | 启动、会话、PTY 字节流、a11y 节点可读性 | 桌面回归绿了之后，改动碰 PTY/UI 时 | [verification/](verification/README.md) |
 | 人工手测 | 照 [manual-test.md](manual-test.md) 逐项过 | 手感、输入法组合、只有人眼能判的观感 | 发版前；改了输入/键条/菜单时 | 同上 |
 
@@ -17,7 +17,7 @@
 |---|---|---|
 | 零第三方依赖 | `bash tools/check-zero-deps.sh` | 「只取一两个类」让 APK 从 526KB 回到 1.9MB |
 | 文档链接与锚点 | `python3 tools/check_docs.py --verbose` | 拆分、改名后留下死链（2026-12 一次查出 8 处） |
-| 桌面回归八套 | `bash tools/run-desktop-tests.sh` | 逻辑回归；此前只在打 tag 时跑。`R` 由脚本按 `strings.xml` 生成桩（存储层的错误消息也要进资源，否则 i18n 门禁会红） |
+| 桌面回归九套 | `bash tools/run-desktop-tests.sh` | 逻辑回归；此前只在打 tag 时跑。`R` 由脚本按 `strings.xml` 生成桩（存储层的错误消息也要进资源，否则 i18n 门禁会红） |
 | 多语言基线 | `python3 tools/check_i18n.py` | 新写死一条中文界面文案；语言目录缺键（中文设备会显示英文且不报错）。规则见 [decisions 第 34 节](decisions/2026-12.md) |
 | APK 体积在账本内 | `python3 tools/check_apk_budget.py app/build/outputs/apk/release/app-release.apk` | 某一桶悄悄涨了没人说得清；账本在 `tools/apk-budget.tsv`，规则见 [scope.md](scope.md) 第三节第 3 条 |
 
@@ -27,10 +27,10 @@
 转成 Windows 路径（复合 classpath 里的 `/e/...` 不会被 MSYS 自动转换，
 `ImportTest` 会因此报 `NoClassDefFoundError: org/json/JSONException`）。
 
-## 一、桌面回归（八套）
+## 一、桌面回归（九套）
 
-八套测试都不需要设备，用桌面 JVM 直接跑。除 EmuTest / CfgTest 外，其余用 `android.jar`
-作编译桩（只为类加载，不调用桩方法）。CI 的发布流水线会在打包前跑全八套。
+九套测试都不需要设备，用桌面 JVM 直接跑。除 EmuTest / CfgTest 外，其余用 `android.jar`
+作编译桩（只为类加载，不调用桩方法）。CI 的发布流水线会在打包前跑全九套。
 
 > `android.jar` 要同时出现在**编译**与**运行**两个 `-cp` 里：运行期 `ImportTest` /
 > `RegistryTest` 会加载 `org.json.*`、`KbdTest` 会加载 `TerminalView` 里的静态方法，
@@ -98,6 +98,12 @@ udp / 范围 / IPv6 / 越界拒绝）与提示文案。
 六种模式（文本 / ^X / ESC / 字节 / 回车 / 延迟）的值校验、规范化、字节变换与自动标签，
 含「回车模式校验误落文本分支致对话框卡死」的历史 bug 锁定；`KbdLayout.visibleCustomRows`
 的行数上限算术（0 / 上限 / 不限 / 边界）。改步骤语义或行数算术必须补用例。
+
+**目录选择器路径还原**（`tools/PathTest.java`，同款跑法）：`StoragePath.fromDocumentId`
+把 SAF 树 URI 的 document id 拼回宿主路径——内置存储（`primary:`）、可移动卷（UUID
+前缀）、`raw:` 绝对路径、`home:` 文档根，以及映射不出来时必须返回 `null`（网盘 /
+第三方 provider 的不透明 id、未知卷、含 `..` 的越界段）。25 条断言；这条路错了的表现
+是「选完目录挂载到别处」，真机上极难一眼看出来，所以纯逻辑必须先钉住。
 
 **渲染性能基线**（`tools/Perf.java`，不是回归、不进 CI）：
 
