@@ -40,6 +40,13 @@ android {
         abortOnError = false
     }
 
+    // 自动生成 android:localeConfig：AGP 依 res 下的 values-* 目录列语言，默认语言取
+    // res/resources.properties 的 unqualifiedResLocale。有了它，Android 13+ 的系统设置里
+    // 才有「应用语言」入口（见 docs/dev/decisions 第 34 节）。
+    androidResources {
+        generateLocaleConfig = true
+    }
+
     // 仓库里自带的是"测试签名"（等同 debug key，密码公开），只为让 Release 开箱能装、
     // 能覆盖升级。正式分发请用环境变量换成自己的 keystore（见 README「发布」一节）。
     signingConfigs {

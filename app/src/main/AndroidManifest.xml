@@ -43,7 +43,7 @@
             android:name=".ui.ConsoleActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density"
             android:exported="false"
-            android:label="容器管理控制台"
+            android:label="@string/console_title"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
         <service

@@ -103,9 +103,7 @@ public class ConsoleActivity extends Activity {
             }
         });
 
-        append("DualTerm 容器管理控制台（docker 子集）\n"
-                + "容器里没有 docker 命令，所有管理操作都在这里完成。\n"
-                + "输入 help 看命令，输入 clear 清屏，exit 关闭控制台。\n\n");
+        append(getString(R.string.console_banner));
 
         // 调试/自动化入口：am start ... --es cmd "ps -a" 直接执行一条命令
         final String auto = getIntent() == null ? null : getIntent().getStringExtra("cmd");
@@ -173,7 +171,7 @@ public class ConsoleActivity extends Activity {
                 try {
                     out = DockerCli.handle(getApplicationContext(), args);
                 } catch (Throwable t) {
-                    out = "错误：" + describe(t) + "\n";
+                    out = getString(R.string.console_error_prefix) + describe(t) + "\n";
                 } finally {
                     DockerCli.setProgressSink(null);
                 }
@@ -192,7 +190,9 @@ public class ConsoleActivity extends Activity {
     private void setBusy(boolean value) {
         busy = value;
         runBtn.setEnabled(!value);
-        runBtn.setText(value ? "执行中…" : "执行");
+        runBtn.setText(value
+                ? getString(R.string.console_running)
+                : getString(R.string.console_run));
         input.setEnabled(!value);
         if (!value) {
             input.requestFocus();

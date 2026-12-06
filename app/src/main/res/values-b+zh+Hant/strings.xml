@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  繁體中文。與簡體不是字形映射：软件/軟體、设置/設定、镜像/映像這類用法要按
+  台灣習慣寫，機器轉換會出錯。鍵必須與 values/strings.xml 一一對應。
+-->
+<resources>
+    <string name="app_name">雙態終端</string>
+    <string name="mode_local">本機</string>
+    <string name="mode_container">容器</string>
+    <string name="menu">應用程式選單</string>
+    <string name="keyboard">⌨</string>
+    <string name="copy_output">複製輸出</string>
+    <string name="restart">重新啟動</string>
+    <string name="sheet_containers_title">容器與映像</string>
+    <string name="sheet_done">完成</string>
+    <string name="sheet_console">主控台</string>
+    <string name="sheet_image_properties">映像屬性</string>
+
+    <string name="console_title">容器管理主控台</string>
+    <string name="console_clear">清除畫面</string>
+    <string name="console_close">關閉</string>
+    <string name="console_run">執行</string>
+    <string name="console_running">執行中…</string>
+    <string name="console_hint_note">命令由 App 直接執行，容器裡沒有 docker 命令。輸入 help 檢視可用命令。</string>
+    <string name="console_banner">DualTerm 容器管理主控台（docker 子集）\n容器裡沒有 docker 命令，所有管理操作都在這裡完成。\n輸入 help 查看命令，輸入 clear 清除畫面，exit 關閉主控台。\n\n</string>
+    <string name="console_error_prefix">錯誤：</string>
+</resources>

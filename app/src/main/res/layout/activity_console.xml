@@ -19,7 +19,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="容器管理控制台"
+            android:text="@string/console_title"
             android:textColor="@color/text_primary"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -34,14 +34,14 @@
             style="@style/BarButton"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
-            android:text="清屏" />
+            android:text="@string/console_clear" />
 
         <Button
             android:id="@+id/btn_close"
             style="@style/BarButton"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
-            android:text="关闭" />
+            android:text="@string/console_close" />
     </LinearLayout>
 
     <TextView
@@ -52,7 +52,7 @@
         android:paddingTop="5dp"
         android:paddingRight="12dp"
         android:paddingBottom="5dp"
-        android:text="命令由 App 直接执行，容器里没有 docker 命令。输入 help 看可用命令。"
+        android:text="@string/console_hint_note"
         android:textColor="@color/text_dim"
         android:textSize="11sp" />
 
@@ -113,7 +113,7 @@
             style="@style/BarButton"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
-            android:text="执行"
+            android:text="@string/console_run"
             android:textColor="@color/accent" />
     </LinearLayout>
 </LinearLayout>

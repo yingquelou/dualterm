@@ -1,19 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  base 语言是英文（见 res/resources.properties 的 unqualifiedResLocale）：
+  设备语言匹配不到任何 values-* 时回落到这里。中文在 values-b+zh+Hans /
+  values-b+zh+Hant；翻译边界见 docs/dev/decisions 第 34 节。
+
+  规则：这个文件里的键，两个中文目录必须一条不缺——缺了会在中文设备上显示英文，
+  而且不会报错。加键时三处一起加。
+-->
 <resources>
-    <string name="app_name">双态终端</string>
-    <string name="mode_local">本地</string>
-    <string name="mode_container">容器</string>
+    <string name="app_name">DualTerm</string>
+    <string name="mode_local">Local</string>
+    <string name="mode_container">Container</string>
     <!--
       菜单按钮的朗读文字。这里曾经是字符 "⋮"（当时它同时是按钮的 text）：
       读屏会把 U+22EE 念成「垂直省略号」而不是「菜单」，而图标现在改成了矢量，
       文字与图标的对应关系没了，索性把这个键直接改成动作名。
     -->
-    <string name="menu">应用菜单</string>
+    <string name="menu">App menu</string>
     <string name="keyboard">⌨</string>
-    <string name="copy_output">复制输出</string>
-    <string name="restart">重启</string>
-    <string name="sheet_containers_title">容器与镜像</string>
-    <string name="sheet_done">完成</string>
-    <string name="sheet_console">控制台</string>
-    <string name="sheet_image_properties">镜像属性</string>
+    <string name="copy_output">Copy output</string>
+    <string name="restart">Restart</string>
+    <string name="sheet_containers_title">Containers &amp; images</string>
+    <string name="sheet_done">Done</string>
+    <string name="sheet_console">Console</string>
+    <string name="sheet_image_properties">Image properties</string>
+
+    <!-- 容器管理控制台 -->
+    <string name="console_title">Container console</string>
+    <string name="console_clear">Clear</string>
+    <string name="console_close">Close</string>
+    <string name="console_run">Run</string>
+    <string name="console_running">Running…</string>
+    <string name="console_hint_note">Commands run inside the app, not through a docker binary in the container. Type help to list them.</string>
+    <string name="console_banner">DualTerm container console (docker subset)\nNo docker binary lives in the container; every management action happens here.\nType help for commands, clear to wipe the screen, exit to close the console.\n\n</string>
+    <string name="console_error_prefix">Error: </string>
 </resources>

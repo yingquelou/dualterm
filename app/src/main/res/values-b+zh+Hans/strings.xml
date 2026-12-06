@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  简体中文。用 BCP 47 的 b+zh+Hans 而不是 zh-rCN：脚本优先，zh-Hans-SG 这类
+  区域变体也能匹配上（zh-rCN 只匹配 CN）。键必须与 values/strings.xml 一一对应。
+-->
+<resources>
+    <string name="app_name">双态终端</string>
+    <string name="mode_local">本地</string>
+    <string name="mode_container">容器</string>
+    <string name="menu">应用菜单</string>
+    <string name="keyboard">⌨</string>
+    <string name="copy_output">复制输出</string>
+    <string name="restart">重启</string>
+    <string name="sheet_containers_title">容器与镜像</string>
+    <string name="sheet_done">完成</string>
+    <string name="sheet_console">控制台</string>
+    <string name="sheet_image_properties">镜像属性</string>
+
+    <string name="console_title">容器管理控制台</string>
+    <string name="console_clear">清屏</string>
+    <string name="console_close">关闭</string>
+    <string name="console_run">执行</string>
+    <string name="console_running">执行中…</string>
+    <string name="console_hint_note">命令由 App 直接执行，容器里没有 docker 命令。输入 help 看可用命令。</string>
+    <string name="console_banner">DualTerm 容器管理控制台（docker 子集）\n容器里没有 docker 命令，所有管理操作都在这里完成。\n输入 help 看命令，输入 clear 清屏，exit 关闭控制台。\n\n</string>
+    <string name="console_error_prefix">错误：</string>
+</resources>
