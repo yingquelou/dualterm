@@ -1,0 +1,33 @@
+# 多语言基线：每行 = 文件 <TAB> 允许出现的中文字面量条数 <TAB> 说明
+#
+# 只许降不许升（docs/dev/decisions 第 34 节）。抽完一个文件就 --tighten 压一次。
+# 条数为 0 的文件直接从表里消失——那才是目标状态。
+#
+# 说明那列写清楚「这里的汉语为什么不翻」或「计划在第几步翻」，否则下次没人敢动。
+app/src/main/java/dev/dualterm/MainActivity.java	255	第 2 步：菜单 / 状态行 / 会话行 / 对话框
+app/src/main/java/dev/dualterm/cli/DockerCli.java	95	不翻：docker 语法的帮助与回显，属容器内语义
+app/src/main/java/dev/dualterm/container/ContainerBootstrap.java	5	第 3 步：校验与提示文案（日志不翻）
+app/src/main/java/dev/dualterm/container/Containers.java	43	第 3 步：校验与提示文案（日志不翻）
+app/src/main/java/dev/dualterm/container/DockerRuntime.java	13	第 3 步：校验与提示文案（日志不翻）
+app/src/main/java/dev/dualterm/container/ImageConfig.java	1	第 3 步：校验与提示文案（日志不翻）
+app/src/main/java/dev/dualterm/container/ImageImporter.java	38	不翻：解析日志与格式标识
+app/src/main/java/dev/dualterm/container/Ports.java	17	第 3 步：校验与提示文案（日志不翻）
+app/src/main/java/dev/dualterm/container/ProotRuntime.java	18	第 3 步：校验与提示文案（日志不翻）
+app/src/main/java/dev/dualterm/container/RegistryPuller.java	55	不翻：网络日志与 HTTP/errno 等技术标识
+app/src/main/java/dev/dualterm/container/StartConfig.java	9	第 3 步：校验与提示文案（日志不翻）
+app/src/main/java/dev/dualterm/container/TarGzExtractor.java	4	不翻：解包日志
+app/src/main/java/dev/dualterm/container/Volumes.java	3	第 3 步：校验与提示文案（日志不翻）
+app/src/main/java/dev/dualterm/term/SessionService.java	4	不翻：会话与 shell 日志
+app/src/main/java/dev/dualterm/term/Shells.java	3	不翻：会话与 shell 日志
+app/src/main/java/dev/dualterm/term/TermSession.java	1	不翻：会话与 shell 日志
+app/src/main/java/dev/dualterm/term/TerminalView.java	30	第 2 步：复制粘贴提示、截断说明
+app/src/main/java/dev/dualterm/ui/ContainerDetail.java	83	第 3 步：面板与对话框文案
+app/src/main/java/dev/dualterm/ui/ContainerDialogs.java	96	第 3 步：面板与对话框文案
+app/src/main/java/dev/dualterm/ui/ContainerSheet.java	13	第 3 步：面板与对话框文案
+app/src/main/java/dev/dualterm/ui/KeyBar.java	13	第 3 步：面板与对话框文案
+app/src/main/java/dev/dualterm/ui/MenuSheet.java	1	第 3 步：面板与对话框文案
+app/src/main/java/dev/dualterm/ui/SessionPicker.java	6	第 3 步：面板与对话框文案
+app/src/main/java/dev/dualterm/ui/SoftKeyboard.java	22	第 3 步：面板与对话框文案
+app/src/main/java/dev/dualterm/ui/StartConfigDialog.java	19	第 3 步：面板与对话框文案
+app/src/main/java/dev/dualterm/ui/StepMode.java	14	第 3 步：面板与对话框文案
+app/src/main/java/dev/dualterm/util/PendingRestart.java	2	第 3 步

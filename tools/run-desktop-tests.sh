@@ -8,11 +8,27 @@
 #   tools/run-desktop-tests.sh
 #   ANDROID_SDK_ROOT=/path/to/sdk tools/run-desktop-tests.sh
 #
-# 依赖：JDK 17（javac/java 在 PATH）+ Android SDK 的 platform 36。
-# 不需要 Gradle、NDK、设备。
+# 依赖：JDK 17 + Android SDK 的 platform 36。不需要 Gradle、NDK、设备。
+#
+# JDK 与 tools/build.sh 一样先看 JAVA_HOME、再回退仓库内的 .toolchain/jdk：
+# 此前只认 PATH 里的 javac，Windows 上换个 shell 就报「javac: command not found」。
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+JDK_HOME="$PWD/.toolchain/jdk/jdk-17.0.2"
+if [ -z "${JAVA_HOME:-}" ] && [ -x "$JDK_HOME/bin/javac" ]; then
+  JAVA_HOME="$JDK_HOME"
+fi
+if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ]; then
+  export JAVA_HOME
+  PATH="$JAVA_HOME/bin:$PATH"
+  export PATH
+fi
+command -v javac >/dev/null 2>&1 || {
+  echo "找不到 javac：设 JAVA_HOME，或把 JDK 17 放到 .toolchain/jdk/jdk-17.0.2" >&2
+  exit 2
+}
 
 SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$PWD/.toolchain/sdk}}"
 AJ="$SDK/platforms/android-36/android.jar"
