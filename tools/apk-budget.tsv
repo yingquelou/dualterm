@@ -21,11 +21,12 @@
 #     2026-12-06 发 3.13.0 时没钉：Termux 把 proot 从 5.1.107.102 升到 .104，本地因为
 #     「已存在就跳过」还留着旧文件，CI 每次重拉拿新版，两个 ABI 合计多吃 31,820 字节，
 #     发版在「校验产物」红掉。账本要可复现，供应链的版本也得一起钉住。
+#     2026-12-06 发 3.14.0 时按本机实测重记：版本号注入让 meta +4，total 605,521 → 605,525。
 #
-total	605521	整包：各桶之和 596,571 + 打包开销 8,950（zip 目录、签名块、对齐）；比上版 602,609 多 2,912，全是「绑定目录接系统选择器」这一笔：dex +1,552、meta +1,421（8 条新文案三语）、res +1 与打包开销 +2，其余四桶不动
+total	605525	整包：各桶之和 596,575 + 打包开销 8,950（zip 目录、签名块、对齐）；比上版 602,609 多 2,916：其中 2,912 是「绑定目录接系统选择器」（dex +1,552、meta +1,421 来自 8 条新文案三语、res +1、打包开销 +2），另 +4 是 versionName 3.13.0→3.14.0 / versionCode 31300→31400 注入 manifest 与 version-control-info（各 +2），其余四桶不动
 lib/arm64-v8a	157794	proot 131,341 + talloc 14,970 + shmem 6,222 + ptyterm 3,968 + loader 1,293；真机主力 ABI，容器模式全靠它
 lib/armeabi-v7a	134560	同上五件（proot 113,180），32 位机型用；与 arm64 的 proot 由同一份源码编出
 dex	121926	全部 Java 代码（终端模拟、四种容器后端、自绘 UI），零依赖 + R8 后只剩一个 classes.dex。本次 +1,552：新增 util/StoragePath（SAF 树 URI 的 document id → 真实路径，含内置存储/可移动卷/raw/home 四种映射与越界拒绝）与 ContainerDialogs 里的「浏览」发起、结果回填、四个常用目录快捷填入；见 decisions 第 39 节
 res	12750	布局、颜色、字符串、矢量图标；R8 已做资源收缩，本次 +1 在抖动带内
-meta	168620	resources.arsc 167,004 + AndroidManifest 1,448 + version-control-info 115（合计 168,567，另 53 是对齐）。arsc 165,580 → 167,004（+1,424）：新增 8 条文案 × 三语——vol_browse / vol_no_picker / vol_pick_unmapped 三个选择器提示，vol_common_label 与 vol_common_download/dcim/pictures/documents 四个常用目录标签；见 decisions 第 39 节
+meta	168624	resources.arsc 167,004 + AndroidManifest 1,450 + version-control-info 117（合计 168,571，另 53 是对齐）。比上版 +4 纯属版本号注入（manifest 1,448→1,450、version-control-info 115→117）；arsc 165,580 → 167,004（+1,424）：新增 8 条文案 × 三语——vol_browse / vol_no_picker / vol_pick_unmapped 三个选择器提示，vol_common_label 与 vol_common_download/dcim/pictures/documents 四个常用目录标签；见 decisions 第 39 节
 assets	921	只有 runtime/README.txt；rootfs 已于 2026-11 移出包，这一桶本该一直这么小
