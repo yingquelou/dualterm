@@ -32,12 +32,21 @@ fi
 jdk="$(java -version 2>&1 | head -1 | sed 's/^[^"]*"//; s/".*$//')"
 gradle="$(sed -n 's|.*gradle-\(.*\)-bin\.zip.*|\1|p' gradle/wrapper/gradle-wrapper.properties 2>/dev/null | head -1)"
 sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-platform="$(ls "$sdk/platforms" 2>/dev/null | sort -V | tail -1 || true)"
-build_tools="$(ls "$sdk/build-tools" 2>/dev/null | sort -V | tail -1 || true)"
-ndk="$(ls "$sdk/ndk" 2>/dev/null | sort -V | tail -1 || true)"
-ndk_decl="$(sed -n "s/.*ndkVersion[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" app/build.gradle 2>/dev/null | head -1)"
-# CI 自己装的这份 NDK 不一定等于 build.gradle 声明的版本，两个都记
-ndk="${ndk:-$ndk_decl}"
+
+# 以 build.gradle 的声明为准，不从 SDK 目录猜「用了哪个」：CI runner 预装了
+# android-37.2-beta3 / build-tools 37 / NDK 30，`ls | tail -1` 会把它们记成实际值，
+# 而真正参与编译的是 compileSdk 36 与 ndkVersion 28.2.13676358。3.13.0 的
+# BUILDINFO 就是这么写成 beta 版的，审核方照着 build.gradle 会对不上。
+compile_sdk="$(sed -n 's/^[[:space:]]*compileSdk[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle 2>/dev/null | head -1)"
+ndk_decl="$(sed -n "s/.*ndkVersion[[:space:]]*=[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" app/build.gradle 2>/dev/null | head -1)"
+platform="android-${compile_sdk:-unknown}"
+# build-tools 由 AGP 自己选，这里只能给出「与 compileSdk 同主版本的最高一份」
+build_tools="$(ls "$sdk/build-tools" 2>/dev/null | grep -E "^${compile_sdk}\." | sort -V | tail -1 || true)"
+build_tools_max="$(ls "$sdk/build-tools" 2>/dev/null | sort -V | tail -1 || true)"
+platform_max="$(ls "$sdk/platforms" 2>/dev/null | sort -V | tail -1 || true)"
+ndk_max="$(ls "$sdk/ndk" 2>/dev/null | sort -V | tail -1 || true)"
+# 声明优先；没声明才退回目录里最高的那份
+ndk="${ndk_decl:-$ndk_max}"
 
 {
   echo "DualTerm $VERSION 构建信息"
@@ -58,10 +67,9 @@ ndk="${ndk:-$ndk_decl}"
   echo "[工具链]"
   echo "jdk                 ${jdk:-unknown}"
   echo "gradle              ${gradle:-unknown}"
-  echo "androidPlatform     ${platform:-unknown}"
-  echo "buildTools          ${build_tools:-unknown}"
-  echo "ndk                 ${ndk:-unknown}"
-  [ -n "$ndk_decl" ] && echo "ndk(声明)            $ndk_decl"
+  echo "androidPlatform     ${platform:-unknown}  （$([ "$platform_max" = "$platform" ] && echo '来自 build.gradle' || echo "来自 build.gradle；SDK 里另有 $platform_max 未使用")）"
+  echo "buildTools          ${build_tools:-unknown}  （与 compileSdk 同主版本；AGP 实际选择见构建日志$([ -n "$build_tools_max" ] && [ "$build_tools_max" != "$build_tools" ] && echo "，SDK 里另有 $build_tools_max 未使用")）"
+  echo "ndk                 ${ndk:-unknown}  （$([ -n "$ndk_decl" ] && echo 'build.gradle 的 ndkVersion' || echo '未声明，取 SDK 内最高')$([ -n "$ndk_max" ] && [ "$ndk_max" != "$ndk" ] && echo "；SDK 里另有 $ndk_max 未使用")）"
   echo
   echo "[产物]"
   if [ -n "$APK" ] && [ -f "$APK" ]; then
