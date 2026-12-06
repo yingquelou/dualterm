@@ -1,5 +1,35 @@
 #!/bin/sh
 
+##############################################################################
+# 本项目追加的预检：别让 wrapper 去下 130MB 的分发包而看起来像「卡住」。
+#
+# 2026-12-06 实测过这个坑：GRADLE_USER_HOME 没指向 .toolchain/gradle-home 时，
+# wrapper 会去 services.gradle.org 拉 gradle-8.14.8（130MB）；网络受限时只下到
+# 14MB 就停住，15 分钟里一个字都不输出——编译根本没开始，人却以为「构建变慢了」。
+#
+# 所以：分发包不在当前 GRADLE_USER_HOME 里就当场停下，说清楚两条出路。
+# CI 与显式联网（DT_BUILD_ONLINE=1）不受这条限制。
+##############################################################################
+
+DT_HOME=$( cd "$(dirname "$0")" && pwd ) || exit 1
+if [ -z "${CI:-}" ] && [ -z "${DT_BUILD_ONLINE:-}" ]; then
+  DT_DIST=$( sed -n 's/^distributionUrl=//p' "$DT_HOME/gradle/wrapper/gradle-wrapper.properties" 2>/dev/null | tr -d '\r' )
+  DT_STEM=${DT_DIST##*/}
+  DT_STEM=${DT_STEM%.zip}
+  DT_GUH=${GRADLE_USER_HOME:-$HOME/.gradle}
+  if [ -n "$DT_STEM" ] && ! ls "$DT_GUH/wrapper/dists/$DT_STEM"/*/"$DT_STEM.zip.ok" >/dev/null 2>&1; then
+    echo "" >&2
+    echo "gradlew: $DT_GUH 里没有 $DT_STEM 的分发包，继续跑会去网上下 130MB。" >&2
+    echo "         网络受限时表现为「十几分钟没有任何输出」，编译其实一步都没走。" >&2
+    echo "" >&2
+    echo "  推荐：bash tools/build.sh <任务>            # 已指好 JDK / 缓存 / SDK" >&2
+    echo "  或：  GRADLE_USER_HOME=$DT_HOME/.toolchain/gradle-home ./gradlew ..." >&2
+    echo "  真要联网下载：DT_BUILD_ONLINE=1 ./gradlew ..." >&2
+    echo "" >&2
+    exit 1
+  fi
+fi
+
 #
 # Copyright © 2015-2021 the original authors.
 #
