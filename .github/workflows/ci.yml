@@ -58,5 +58,5 @@ jobs:
       - name: 多语言基线
         run: python3 tools/check_i18n.py
 
-      - name: 桌面回归（七套）
+      - name: 桌面回归（八套）
         run: bash tools/run-desktop-tests.sh

@@ -95,7 +95,7 @@ jobs:
 
       # 只跑桌面 JVM 的那几套（不碰 Context），几十秒内结束。
       # 命令集中在 tools/run-desktop-tests.sh，与 push 触发的 ci.yml 共用一份，
-      # 避免「CI 跑七套、发版跑六套」这种漂移。
+      # 避免「CI 跑一套、发版跑另一套」这种漂移。
       - name: 回归测试
         run: bash tools/run-desktop-tests.sh
 

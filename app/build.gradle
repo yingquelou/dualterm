@@ -9,7 +9,9 @@ android {
     // r28 起默认按 16KB 页对齐链接（Android 15+ 的 16KB 页设备需要）。
     ndkVersion = '28.2.13676358'
 
-    // 发布时由 CI 按 tag 推导（v3.5.0 → versionCode 30500）；本地不设就走默认值
+    // 发布时由 CI 按 tag 推导（v3.5.0 → versionCode 30500）并显式传入；本地不设就走默认值。
+    // 默认值必须跟着最新发布版本走：pages.yml 没有 tag 可读，靠 grep 这里的 versionName
+    // 生成站点上的版本号，默认值停在上一个版本会让站点与 Release 对不上。
     def dtVersionName = System.getenv('DT_VERSION_NAME')
     def dtVersionCode = System.getenv('DT_VERSION_CODE')
 
@@ -17,8 +19,8 @@ android {
         applicationId 'dev.dualterm'
         minSdk 26
         targetSdk 36
-        versionCode dtVersionCode ? dtVersionCode.toInteger() : 31200
-        versionName dtVersionName ?: '3.12.0'
+        versionCode dtVersionCode ? dtVersionCode.toInteger() : 31300
+        versionName dtVersionName ?: '3.13.0'
         // 需要 NDK：首次 Sync 时 Android Studio 会提示安装 NDK + CMake，直接同意即可。
         // 若要指定版本，取消下一行注释并改成你已安装的版本。
         // ndkVersion '28.2.13676358'
