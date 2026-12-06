@@ -22,22 +22,33 @@ bash scripts/fetch-runtime.sh                                          # Linux /
 #      需要离线调试包时显式 WITH_ROOTFS=1 再跑脚本，Alpine minirootfs 才会落到
 #      app/src/main/assets/runtime/rootfs-<abi>.pack
 
-# 3. 出包（仓库自带 wrapper，Gradle 8.14.8）
-./gradlew assembleDebug
-#    产物：app/build/outputs/apk/debug/app-debug.apk
+# 3. 出包（唯一入口：tools/build.sh，自己把 JDK / 缓存 / SDK 指好）
+bash tools/build.sh debug          # → app/build/outputs/apk/debug/app-debug.apk
+bash tools/build.sh release        # → app/build/outputs/apk/release/app-release.apk
+bash tools/build.sh clean          # 只清 app/build，不动 .toolchain 里的缓存
 ```
 
-运行时脚本默认准备单一 ABI（脚本参数可指定 `arm64-v8a` / `armeabi-v7a` / `x86_64`），发布流水线会依次准备三个。
+运行时脚本默认准备单一 ABI（脚本参数可指定 `arm64-v8a` / `armeabi-v7a` / `x86_64`）；
+发布流水线只准备两个真机 ABI（见下文「流水线四件事」）。
 
-wrapper 首次运行会从 `services.gradle.org` 下载 Gradle 8.14.8（约 130MB），AGP 8.13.2 等构建插件也会下载到 Gradle 用户目录。网络受限时这一步不报错、只是长时间没有输出（每个仓库都有连接超时与重试），看起来像"卡住"——**离线环境把 `GRADLE_USER_HOME` 指到已经暖过的缓存目录，并加 `--offline`**：
+**为什么不用 `./gradlew` 直接跑**：构建需要 `JAVA_HOME`、`GRADLE_USER_HOME`、
+`ANDROID_HOME` 三个变量，漏掉 `GRADLE_USER_HOME` 这一个，wrapper 就会去
+`services.gradle.org` 下 Gradle 8.14.8（130MB），AGP 8.13.2 等插件也会重新联网解析。
+网络受限时**不报错、十几分钟没有一个字**——2026-12-06 实测过：15 分钟只下到 14MB
+（`~/.gradle/wrapper/dists/gradle-8.14.8-bin/*/gradle-8.14.8-bin.zip.part`），编译一步
+都没走，人却以为「这台机器编译变慢了」。
 
-```bash
-export JAVA_HOME=$PWD/.toolchain/jdk/jdk-17.0.2
-export GRADLE_USER_HOME=$PWD/.toolchain/gradle-home   # 本机暖过的缓存（AGP 8.13.2 + 分发 + 依赖）
-./gradlew --offline assembleDebug
-```
+`tools/build.sh` 做四件事：定位 JDK 17 / 暖缓存 / SDK；**核对分发包与 AGP 是否真的
+在缓存里**（不在就当场停下，不让你白等）；默认加 `--offline`（本仓库零第三方依赖、
+版本全固定，联网只在首次拉分发和插件时有用）；每 30 秒打一行心跳，长时间无新增输出
+时一眼能判断是不是在联网。
 
-> 命令行构建需要 `ANDROID_HOME`（或 `local.properties` 里的 `sdk.dir`）与 `JAVA_HOME` 指向 JDK 17。`GRADLE_USER_HOME` 不设时会用 `~/.gradle`——若那份缓存里没有 AGP 8.13.2，构建就会转去联网解析，这是本机"编译要等好几分钟"的常见原因。`.toolchain/` 不进版本库：换机器或清过缓存后，第一次构建需要联网把分发与依赖拉全。
+`gradlew` 本身也加了同一道预检：`GRADLE_USER_HOME` 里没有本次要用的分发包时直接
+退出并打印两条出路（`tools/build.sh` 或 `DT_BUILD_ONLINE=1`）。CI 用 `CI` 变量跳过
+这道闸，显式联网用 `DT_BUILD_ONLINE=1` 跳过。
+
+> 换机器或清过缓存后第一次构建仍需要联网把分发与依赖拉全：`DT_BUILD_ONLINE=1 bash tools/build.sh debug`。
+> `.toolchain/` 不进版本库。`ANDROID_HOME` 取 `local.properties` 的 `sdk.dir` 或 `ANDROID_HOME` 环境变量。
 
 ## 测试
 
@@ -57,17 +68,19 @@ git push origin v3.6.0
 
 流水线四件事：
 
-1. 用 `scripts/fetch-runtime.sh` 拉三个 ABI 的 proot 运行时（二进制不入库，见
-   `.gitignore`；不拉就会产出「能安装、但容器模式一进就报缺运行时」的包）。
+1. 用 `scripts/fetch-runtime.sh` 拉两个真机 ABI（`arm64-v8a` / `armeabi-v7a`）的 proot
+   运行时（二进制不入库，见 `.gitignore`；不拉就会产出「能安装、但容器模式一进就报缺
+   运行时」的包）。正式包不含 `x86_64`，那份只在 debug 旁路包里，故流水线不必拉。
    rootfs 不进包，镜像由用户在应用内 `docker pull` / 导入 tar 获取
 2. 跑八套桌面回归：EmuTest / TarTest / ImportTest / RegistryTest / SecTest / PortsTest /
    KbdTest / CfgTest
 3. `assembleRelease`，产物重命名为 `dualterm-<版本>.apk`，并附 `SHA256SUMS` 与
    `BUILDINFO.txt`（由 `tools/make-buildinfo.sh` 生成：commit / tag / worktree 是否干净 /
-   JDK / Gradle / platform / build-tools / NDK / APK 摘要 / 三个 ABI 的 proot 指纹）。
+   JDK / Gradle / platform / build-tools / NDK / APK 摘要 / 两个 ABI 的 proot 指纹）。
    审核方与半年后的自己都要用它确认「这份 APK 的出处」；worktree 为 dirty 时说明
    同一 commit 也无法复现
-4. 校验 APK 内三个 ABI 的 `libproot.so` 都在，缺失即失败（rootfs 不进包，不校验）；
+4. 校验 APK 内两个 ABI 的 `libproot.so` 都在，缺失即失败；同时**反向**校验包里没有
+   `lib/x86_64/`（正式包不该有，出现说明 `build.gradle` 的 `onVariants` 被删了）；
    并用 `tools/check_16k_align.py` 校验 64 位 so 的 `PT_LOAD` 16KB 页对齐，不合格即失败
 
 Release 说明由流水线按 tag 区间生成（`上一个 tag..本次 tag` 的提交列表），不使用 `--generate-notes`：后者在没有上一个 Release 时只输出一行 Full Changelog，首个发布会等于没有变更说明。同一 tag 重跑时会补传产物并刷新说明，不会产生第二个 Release。
@@ -109,12 +122,14 @@ apksigner verify --print-certs dualterm-<版本>.apk | grep "SHA-256"
 
 **换签名的代价**：同一 `applicationId` 的升级包必须同签名。私钥丢失只能换包名重发，旧版本永远收不到更新；已装的旧签名包也无法覆盖升级（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`），需先卸载，容器与设置一并清空。因此不要在同一个版本号上悄悄换签名——应升版本号并在说明里写明（2026-11-17 的 3.6.0 是就地覆盖的例外：当时只有维护者自用）。
 
-本地出签名包走同一条路：`./gradlew assembleRelease`（未设置环境变量时使用测试签名），环境变量 `DT_KEYSTORE` / `DT_STORE_PASSWORD` / `DT_KEY_ALIAS` / `DT_KEY_PASSWORD` 可覆盖。
+本地出签名包走同一条路：`bash tools/build.sh release`（未设置环境变量时使用测试签名），环境变量 `DT_KEYSTORE` / `DT_STORE_PASSWORD` / `DT_KEY_ALIAS` / `DT_KEY_PASSWORD` 可覆盖。
 
 **Release 开 R8 + 资源收缩**（2026-11-28 起）：`minifyEnabled true` + `shrinkResources true`。
-`dependencies` 块是空的（零第三方依赖），Release **568,348 字节**（2026-12-05 实测；
-2026-11-28 时为 545,612 字节）：dex 131KB、三个 ABI 各一份 proot 共 407KB、
-res 与 arsc 各十几 KB。逐桶预算与依据在 [`tools/apk-budget.tsv`](../../tools/apk-budget.tsv)，
+`dependencies` 块是空的（零第三方依赖），Release **421,553 字节**（2026-12-06 实测；
+记账起点为 568,348，2026-11-28 时为 545,612）：dex 131KB、两个真机 ABI 各一份 proot
+共 260KB、res 与 arsc 各十几 KB。2026-12-06 起正式包不再装 `x86_64`（省 146KB，
+`abiFilters` 管不住 `jniLibs` 里的预编译 so，改用 `androidComponents.onVariants`
+在打包层剔除）。逐桶预算与依据在 [`tools/apk-budget.tsv`](../../tools/apk-budget.tsv)，
 打 tag 时由 `tools/check_apk_budget.py` 核对（规则见 [scope.md](scope.md) 第三节第 3 条）。
 代码里没有反射，`proguard-rules.pro` 只保 JNI 入口 `NativePty`。
 
