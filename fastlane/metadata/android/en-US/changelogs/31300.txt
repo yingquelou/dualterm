@@ -1,3 +1,3 @@
 Search: find text across the scrollback, jump hit by hit, with a hit counter and a lines-above indicator.
 New: container start command (login shell / image ENTRYPOINT+CMD / custom), global and per-container bind mounts, changes saved as pending and applied in one restart. Rebuild keeps /root.
-New: switch a container's source image — rootfs replaced, /root and mounts kept (not an upgrade). Console and container dialogs in English, Simplified and Traditional Chinese; release APK drops x86_64.
+New: switch a container's source image — rootfs replaced, /root and mounts kept (not an upgrade). The whole interface — menus, dialogs, container pages, console and error messages — now in English, Simplified and Traditional Chinese; release APK drops x86_64.
