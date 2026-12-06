@@ -138,9 +138,9 @@ public final class SessionService extends Service {
         if (nm == null || nm.getNotificationChannel(CHANNEL_ID) != null) {
             return;
         }
-        NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "终端会话",
+        NotificationChannel ch = new NotificationChannel(CHANNEL_ID, getString(R.string.notif_channel),
                 NotificationManager.IMPORTANCE_LOW);
-        ch.setDescription("终端会话在后台运行时保持唤醒");
+        ch.setDescription(getString(R.string.notif_channel_desc));
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
     }
@@ -153,8 +153,8 @@ public final class SessionService extends Service {
 
         Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notif)
-                .setContentTitle("终端会话运行中")
-                .setContentText(count + " 个会话保持唤醒，切走后不会被冻结")
+                .setContentTitle(getString(R.string.notif_title))
+                .setContentText(getString(R.string.notif_text, count))
                 .setOngoing(true)
                 .setShowWhen(false)
                 .setContentIntent(pi);

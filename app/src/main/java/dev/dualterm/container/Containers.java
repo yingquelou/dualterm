@@ -431,19 +431,19 @@ public final class Containers {
 
     /** 从镜像物化出一个新容器（复制一份可写 rootfs）。返回容器名。 */
     public static Item create(Context ctx, String name, String imageRef) throws IOException {
-        String candidate = sanitize(name);
+        String candidate = sanitize(ctx, name);
         Item existing = find(ctx, candidate);
         if (existing != null) {
-            throw new IOException("容器名已存在：" + candidate);
+            throw new IOException(ctx.getString(R.string.container_name_exists, candidate));
         }
         Image img = findImage(ctx, imageRef);
         if (img == null) {
-            throw new IOException("镜像不存在：" + imageRef + "（先 docker pull 或重新安装应用）");
+            throw new IOException(ctx.getString(R.string.container_image_absent, imageRef));
         }
-        String bad = archProblem(img.rootfs);
+        String bad = archProblem(ctx, img.rootfs);
         if (bad != null) {
-            throw new IOException("镜像 " + img.name + " 不能用：" + bad
-                    + "\n换一个镜像：docker rmi " + img.name + " 后用 docker pull 重新拉取");
+            throw new IOException(ctx.getString(R.string.container_image_unusable, img.name, bad)
+                    + ctx.getString(R.string.container_image_unusable_hint, img.name));
         }
 
         File dir = new File(containersDir(ctx), candidate);
@@ -474,7 +474,7 @@ public final class Containers {
     public static Item recreate(Context ctx, String name) throws IOException {
         Item item = find(ctx, name);
         if (item == null) {
-            throw new IOException("容器不存在：" + name);
+            throw new IOException(ctx.getString(R.string.container_absent, name));
         }
         if (item.isRunning()) {
             throw new IOException(ctx.getString(R.string.container_busy_recreate));
@@ -509,7 +509,7 @@ public final class Containers {
         if (img == null) {
             throw new IOException(ctx.getString(R.string.container_image_missing, imageRef));
         }
-        String bad = archProblem(img.rootfs);
+        String bad = archProblem(ctx, img.rootfs);
         if (bad != null) {
             throw new IOException(ctx.getString(R.string.container_image_unusable,
                     img.name, bad));
@@ -684,18 +684,18 @@ public final class Containers {
         String name = normalizeImage(ref);
         for (Item item : items(ctx)) {
             if (item.image.equals(name)) {
-                throw new IOException("还有容器（" + item.name + "）基于该镜像，先删除这些容器");
+                throw new IOException(ctx.getString(R.string.container_image_in_use, item.name));
             }
         }
         int state = imageState(ctx, name);
         if (state == IMG_ABSENT) {
-            throw new IOException("镜像不存在：" + name);
+            throw new IOException(ctx.getString(R.string.container_image_absent_short, name));
         }
         if (state == IMG_ORPHAN) {
             // 注册表里没有、目录却有内容：上次 pull 中途进程被杀的残留。
             // 照 docker 语义删掉即可，别再报「镜像不存在」把用户堵死
             if (!clearOrphanImage(ctx, name)) {
-                throw new IOException("镜像残留目录删不掉（被占用？）：" + name);
+                throw new IOException(ctx.getString(R.string.container_image_orphan_stuck, name));
             }
             return;
         }
@@ -765,7 +765,7 @@ public final class Containers {
 
             if (marker.isFile() && existsInRootfs(old, "bin/sh")
                     && new File(old, "etc/alpine-release").exists()) {
-                report(progress, "迁移已有根文件系统…");
+                report(progress, ctx.getString(R.string.container_migrating_rootfs));
                 File parent = target.getParentFile();
                 Fs.ensureDir(parent);
                 if (target.exists()) {
@@ -798,7 +798,7 @@ public final class Containers {
                 if (img == null) {
                     continue;
                 }
-                report(progress, "修复容器 " + item.name + " 的根文件系统…");
+                report(progress, ctx.getString(R.string.container_repairing, item.name));
                 try {
                     deleteRecursive(rf, containersDir(ctx));
                     Fs.ensureDir(rf);
@@ -819,7 +819,7 @@ public final class Containers {
         for (Item item : items(ctx)) {
             File stray = new File(new File(containerDir(ctx), item.name), "rootfs");
             if (stray.isDirectory() && existsInRootfs(item.rootfs(ctx), "bin/sh")) {
-                report(progress, "清理重复的容器目录 " + item.name + "…");
+                report(progress, ctx.getString(R.string.container_cleanup_dup, item.name));
                 deleteRecursive(stray.getParentFile(), containerDir(ctx));
             }
         }
@@ -837,7 +837,7 @@ public final class Containers {
                     continue;
                 }
                 if (new File(d, "rootfs").isDirectory()) {
-                    report(progress, "清理孤儿容器 " + d.getName() + "…");
+                    report(progress, ctx.getString(R.string.container_cleanup_orphan, d.getName()));
                     deleteRecursive(d, containersDir(ctx));
                 }
             }
@@ -855,7 +855,7 @@ public final class Containers {
                     File[] children = oldHome.listFiles();
                     if (children != null && children.length > 0 && newHome.listFiles() != null
                             && newHome.listFiles().length == 0) {
-                        report(progress, "迁移旧的工作目录…");
+                        report(progress, ctx.getString(R.string.container_migrating_home));
                         try {
                             copyTree(oldHome, newHome);
                         } catch (IOException ignored) {
@@ -909,7 +909,7 @@ public final class Containers {
         // latest 走官方的 latest-stable 软链，别写死某个版本号，否则越用越旧
         String branch = latest ? "latest-stable" : "v" + t;
         if (!latest && !branch.matches("v\\d+\\.\\d+")) {
-            throw new IOException("只支持 Alpine 版本标签，例如 docker pull alpine:3.21");
+            throw new IOException(ctx.getString(R.string.container_alpine_tag_only));
         }
         String arch;
         String abi = ContainerBootstrap.abi();
@@ -926,14 +926,14 @@ public final class Containers {
         String cdn = alpineMirror(ctx);
         String base = (cdn.isEmpty() ? "https://dl-cdn.alpinelinux.org/alpine" : cdn)
                 + "/" + branch + "/releases/" + arch + "/";
-        report(progress, (cdn.isEmpty() ? "查询 " : "经镜像源 " + cdn + " 查询 ")
-                + branch + "/" + arch + " 可用版本…");
+        report(progress, cdn.isEmpty()
+                ? ctx.getString(R.string.container_query_versions, branch + "/" + arch)
+                : ctx.getString(R.string.container_query_versions_mirror, cdn, branch + "/" + arch));
         String listing;
         try {
             listing = httpText(base);
         } catch (IOException e) {
-            throw new IOException("取不到 " + branch + " 的镜像目录（" + e.getMessage() + "）"
-                    + "\n版本号是否写错？可用形如 3.20 / 3.24 / latest", e);
+            throw new IOException(ctx.getString(R.string.container_listing_failed, branch, e.getMessage()), e);
         }
         Matcher m = MINIROOTFS.matcher(listing);
         String best = null;
@@ -946,26 +946,26 @@ public final class Containers {
             }
         }
         if (bestFile == null) {
-            throw new IOException("在 " + base + " 找不到 minirootfs（版本号写错了？）");
+            throw new IOException(ctx.getString(R.string.container_minirootfs_missing, base));
         }
 
         String ref = "alpine:" + best.substring(0, best.lastIndexOf('.'));
         File target = imageRootfs(ctx, ref);
         int st = imageState(ctx, ref);
         if (st == IMG_REGISTERED) {
-            throw new IOException("镜像已存在：" + ref);
+            throw new IOException(ctx.getString(R.string.container_image_exists, ref));
         }
         if (st == IMG_ORPHAN) {
             // 上次拉取中断的残留目录：清掉续拉，别让用户卡在「已存在但 rmi 不掉」
-            report(progress, "清理上次未完成的拉取残留…");
+            report(progress, ctx.getString(R.string.container_cleanup_partial));
             deleteRecursive(target.getParentFile(), imagesDir(ctx));
         }
 
-        report(progress, "下载 " + bestFile + " …");
+        report(progress, ctx.getString(R.string.container_downloading, bestFile));
         File tmp = new File(ctx.getCacheDir(), bestFile);
-        download(base + bestFile, tmp);
+        download(ctx, base + bestFile, tmp);
 
-        report(progress, "解包镜像…");
+        report(progress, ctx.getString(R.string.container_unpacking));
         Fs.ensureDir(target);
         try (InputStream in = Files.newInputStream(tmp.toPath())) {
             TarGzExtractor.extract(in, target, null);
@@ -979,8 +979,7 @@ public final class Containers {
         String want = "aarch64".equals(arch) ? "aarch64" : ("armhf".equals(arch) ? "arm" : "x86-64");
         if (actual != null && !actual.equals(want)) {
             deleteRecursive(target, imagesDir(ctx));
-            throw new IOException("下载到的根文件系统是 " + actual + " 架构，本机为 " + abi
-                    + "（期望 " + want + "），已丢弃");
+            throw new IOException(ctx.getString(R.string.container_arch_downloaded, actual, abi, want));
         }
 
         finalizeImage(ctx, ref, target, progress);
@@ -991,7 +990,7 @@ public final class Containers {
      * 镜像/容器的 rootfs 架构与本机不符时返回说明，一致或读不出来返回 null。
      * 拉错架构的镜像不会立刻报错，只会在 proot 里 exec 时炸成 SIGBUS，很难看出原因。
      */
-    public static String archProblem(File rootfs) {
+    public static String archProblem(Context ctx, File rootfs) {
         String actual = ImageImporter.detectArch(rootfs);
         if (actual == null) {
             return null;
@@ -1002,7 +1001,7 @@ public final class Containers {
         if (actual.equals(want) || ("arm".equals(actual) && "aarch64".equals(want))) {
             return null;
         }
-        return "rootfs 是 " + actual + " 架构，本机是 " + device + "（需要 " + want + "）";
+        return ctx.getString(R.string.container_arch_mismatch, actual, device, want);
     }
 
     /** 找一个能正常启动的容器（排除 exclude），用于活动容器坏掉时兜底。 */
@@ -1015,7 +1014,7 @@ public final class Containers {
             if (!existsInRootfs(rf, "bin/sh") && !existsInRootfs(rf, "bin/busybox")) {
                 continue;
             }
-            if (archProblem(rf) != null) {
+            if (archProblem(ctx, rf) != null) {
                 continue;
             }
             return item.name;
@@ -1033,7 +1032,7 @@ public final class Containers {
      */
     public static void finalizeImage(Context ctx, String ref, File rootfs,
                                      ContainerRuntime.Progress progress) {
-        report(progress, "写入 DNS 与容器目录…");
+        report(progress, ctx.getString(R.string.container_finalizing));
         writeText(new File(rootfs, "etc/resolv.conf"), DNS_CONF);
         for (String d : new String[]{"root", "tmp", "dev", "proc", "sys", "var/run"}) {
             Fs.ensureDir(new File(rootfs, d));
@@ -1068,7 +1067,7 @@ public final class Containers {
         }
     }
 
-    private static void download(String url, File dest) throws IOException {
+    private static void download(Context ctx, String url, File dest) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setConnectTimeout(20000);
         conn.setReadTimeout(60000);
@@ -1076,7 +1075,7 @@ public final class Containers {
         conn.setInstanceFollowRedirects(true);
         int code = conn.getResponseCode();
         if (code != 200) {
-            throw new IOException("下载失败 HTTP " + code + "：" + url);
+            throw new IOException(ctx.getString(R.string.container_http_failed, code, url));
         }
         Fs.ensureDir(dest.getParentFile());
         try (InputStream in = conn.getInputStream();
@@ -1337,11 +1336,10 @@ public final class Containers {
     }
 
     /** 容器名规则：字母/数字开头，只含字母数字._-，最长 32。不合法直接拒绝，不做静默改名。 */
-    private static String sanitize(String name) throws IOException {
+    private static String sanitize(Context ctx, String name) throws IOException {
         String s = name == null ? "" : name.trim();
         if (!s.matches("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,31}")) {
-            throw new IOException("容器名不合法：" + s
-                    + "（要求：字母或数字开头，只含字母/数字/._-，不超过 32 字符）");
+            throw new IOException(ctx.getString(R.string.container_name_invalid, s));
         }
         return s;
     }

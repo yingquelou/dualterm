@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import dev.dualterm.R;
 import dev.dualterm.container.ContainerRuntime;
 import dev.dualterm.container.Containers;
 import dev.dualterm.container.ImageImporter;
@@ -36,7 +37,7 @@ public final class DockerCli {
 
     public static String handle(Context ctx, String[] argv) {
         if (argv.length == 0) {
-            return help();
+            return help(ctx);
         }
         String cmd = argv[0];
         String[] rest = new String[argv.length - 1];
@@ -47,7 +48,7 @@ public final class DockerCli {
                 case "version":
                 case "--version":
                 case "-v":
-                    return version();
+                    return version(ctx);
                 case "info":
                     return info(ctx);
                 case "images":
@@ -76,23 +77,20 @@ public final class DockerCli {
                     return mirror(ctx, rest);
                 case "help":
                 case "--help":
-                    return help();
+                    return help(ctx);
                 default:
-                    return "docker: '" + cmd + "' 不是本内置 CLI 支持的命令。\n" + help();
+                    return ctx.getString(R.string.cli_unknown_cmd, cmd, help(ctx));
             }
         } catch (Exception e) {
-            return "docker: " + e.getMessage() + "\n";
+            return ctx.getString(R.string.cli_err_prefix,
+                    dev.dualterm.util.ResException.describe(ctx, e));
         }
     }
 
     /* -------------------- 信息类 -------------------- */
 
-    private static String version() {
-        return "DualTerm 内置 docker CLI（PRoot 后端子集）\n"
-                + " Version:   1.8\n"
-                + " Runtime:   proot (fake root, filesystem isolation)\n"
-                + " API:       1.41 (compatible subset)\n"
-                + " 说明:      这不是真 dockerd，不支持 build/push/compose。\n";
+    private static String version(Context ctx) {
+        return ctx.getString(R.string.cli_version);
     }
 
     /** 镜像大小：先读缓存（导入时已算好），缺失才递归统计。本类在容器线程里跑，可以现算。 */
@@ -115,15 +113,17 @@ public final class DockerCli {
         sb.append(" Paused: 0\n");
         sb.append(" Stopped: ").append(items.size() - running).append('\n');
         sb.append("Images: ").append(images.size()).append('\n');
-        sb.append("Storage: ").append(Containers.humanSize(total)).append(" (镜像总占用)\n");
+        sb.append("Storage: ").append(
+                ctx.getString(R.string.cli_info_storage, Containers.humanSize(total))).append('\n');
         sb.append("Runtime: proot (no root required, filesystem isolation)\n");
         sb.append("Active:  ").append(Containers.activeName(ctx)).append('\n');
-        sb.append("Bind:    ").append(Volumes.list(ctx).size()).append(" 个全局目录");
+        sb.append("Bind:    ").append(
+                ctx.getString(R.string.cli_info_bind, Volumes.list(ctx).size()));
         // 每个容器还会带上自己的专属绑定；不提一句会让人以为「我 docker run -v 的怎么没算」
         String active = Containers.activeName(ctx);
         if (Containers.find(ctx, active) != null) {
-            sb.append("（当前容器 ").append(active).append(" 另有 ")
-                    .append(Volumes.list(ctx, active).size()).append(" 个专属）");
+            sb.append(ctx.getString(R.string.cli_info_active_extra, active,
+                    Volumes.list(ctx, active).size()));
         }
         sb.append('\n');
         return sb.toString();
@@ -135,7 +135,7 @@ public final class DockerCli {
         sb.append(pad("REPOSITORY", 16)).append(pad("TAG", 10))
                 .append(pad("IMAGE ID", 14)).append(pad("SIZE", 10)).append("CREATED\n");
         if (list.isEmpty()) {
-            sb.append("（还没有镜像）\n");
+            sb.append(ctx.getString(R.string.cli_images_empty));
             return sb.toString();
         }
         for (Containers.Image img : list) {
@@ -173,7 +173,8 @@ public final class DockerCli {
                     .append(ago(item.createdAt)).append('\n');
         }
         if (!any) {
-            sb.append(all ? "（还没有容器，用 docker run 创建）\n" : "（没有运行中的容器，加 -a 看全部）\n");
+            sb.append(ctx.getString(all
+                    ? R.string.cli_ps_empty_all : R.string.cli_ps_empty_running));
         }
         return sb.toString();
     }
@@ -235,15 +236,14 @@ public final class DockerCli {
             }
         }
         if (image == null) {
-            return "docker: 用法 docker run [--name NAME] [-v 宿主:容器] [-p 端口] "
-                    + "[-e K=V] [-w 目录] IMAGE [命令…]\n";
+            return ctx.getString(R.string.cli_run_usage);
         }
         if (name == null || name.isEmpty()) {
             name = Containers.suggestName(ctx);
         }
         for (String e : envs) {
             if (!StartConfig.validEnvLine(e)) {
-                return "docker: -e 需要 KEY=VALUE 形式，收到：" + e + "\n";
+                return ctx.getString(R.string.cli_env_need_kv, e);
             }
         }
 
@@ -254,13 +254,12 @@ public final class DockerCli {
             try {
                 m = Ports.parse(spec);
             } catch (IllegalArgumentException e) {
-                return "docker: " + e.getMessage() + "\n";
+                return ctx.getString(R.string.cli_err_prefix,
+                        ctx.getString(((Ports.BadPortException) e).messageRes,
+                                ((Ports.BadPortException) e).args));
             }
             if (!m.passthrough()) {
-                return "docker: 本后端不做端口重映射（-p " + spec + "）。\n"
-                        + "容器和手机共用同一个网络栈，只能同端口直通：改成 -p "
-                        + m.container + ":" + m.container
-                        + "，再让服务在容器里监听 0.0.0.0:" + m.container + "。\n";
+                return ctx.getString(R.string.cli_no_remap, spec, m.container);
             }
             mappings.add(m);
         }
@@ -273,20 +272,19 @@ public final class DockerCli {
         for (String spec : volumeSpecs) {
             try {
                 addVolume(ctx, item.name, spec);
-                sb.append("绑定目录已记为：").append(spec)
-                        .append("（仅 ").append(item.name).append("）\n");
+                sb.append(ctx.getString(R.string.cli_volume_recorded, spec, item.name));
             } catch (IOException e) {
-                sb.append("提示: 绑定 ").append(spec).append(" 被跳过：")
-                        .append(e.getMessage()).append('\n');
+                sb.append(ctx.getString(R.string.cli_volume_skipped, spec,
+                        e.getMessage())).append('\n');
             }
         }
         String target = Containers.findImage(ctx, image) != null
                 ? Containers.findImage(ctx, image).name : Containers.normalizeImage(image);
         sb.append(idOf(item.name)).append('\n');
-        sb.append("已创建容器 ").append(item.name).append("（镜像 ").append(target).append("）\n");
+        sb.append(ctx.getString(R.string.cli_created, item.name, target));
         if (!mappings.isEmpty()) {
             Ports.save(ctx, item.name, mappings);
-            sb.append(Ports.hint(mappings));
+            sb.append(Ports.hint(ctx, mappings));
         }
         // 一次性命令在本后端无处执行（容器不是常驻进程，进入的是终端会话），
         // 但把它丢掉太浪费：存成该容器的「自定义命令」，以后每次进入就执行它，
@@ -298,14 +296,15 @@ public final class DockerCli {
                 StartConfig.parseEnvBlock(String.join("\n", envs)));
         Containers.setStartConfig(ctx, item.name, startConfig);
         if (!startConfig.isDefault()) {
-            sb.append("启动方式已记为：").append(startConfig.describe())
-                    .append("（容器详情 → 启动配置 可改）\n");
+            sb.append(ctx.getString(R.string.cli_start_mode_saved))
+                    .append(startConfig.describe(ctx.getResources()))
+                    .append(ctx.getString(R.string.cli_start_mode_hint));
         }
         if (!ignoredFlags.isEmpty()) {
-            sb.append("提示: 这些参数本后端不支持，已忽略：")
-                    .append(String.join(" ", ignoredFlags)).append('\n');
+            sb.append(ctx.getString(R.string.cli_ignored_flags,
+                    String.join(" ", ignoredFlags)));
         }
-        sb.append("进入容器：容器管理 → 启动并切换（控制台只管增删，不接管终端）\n");
+        sb.append(ctx.getString(R.string.cli_enter_hint));
         return sb.toString();
     }
 
@@ -346,7 +345,7 @@ public final class DockerCli {
         String host = bar < 0 ? spec : spec.substring(0, bar);
         String guest = bar < 0 ? "" : spec.substring(bar + 1);
         if (!new File(host).isDirectory()) {
-            throw new IOException("宿主路径不存在或不是目录：" + host);
+            throw new IOException(ctx.getString(R.string.cli_vol_host_missing, host));
         }
         for (String[] v : Volumes.list(ctx, container)) {
             if (v[0].equals(host) && (v[1] == null ? "" : v[1]).equals(guest)) {
@@ -362,18 +361,17 @@ public final class DockerCli {
      */
     private static String lifecycle(Context ctx, String verb, String[] args) {
         if (args.length == 0) {
-            return "docker: 用法 docker " + verb + " NAME\n";
+            return ctx.getString(R.string.cli_usage_start_stop, verb);
         }
         String name = args[0];
         Containers.Item item = Containers.find(ctx, name);
         if (item == null) {
-            return "docker: 没有这个容器：" + name + "\n";
+            return ctx.getString(R.string.cli_no_container, name);
         }
         if ("stop".equals(verb)) {
-            return "docker: 容器的启停由终端会话决定，控制台改不了。\n"
-                    + "       请在 容器管理 → " + name + " → 停止。\n";
+            return ctx.getString(R.string.cli_stop_ui_only, name);
         }
-        return name + "\n启动 = 开一个该容器的终端：容器管理 → " + name + " → 启动并切换。\n";
+        return ctx.getString(R.string.cli_start_ui_hint, name, name);
     }
 
     private static String rm(Context ctx, String[] args) {
@@ -384,26 +382,24 @@ public final class DockerCli {
             }
         }
         if (names.isEmpty()) {
-            return "docker: 用法 docker rm [-f] NAME...\n";
+            return ctx.getString(R.string.cli_usage_rm);
         }
         StringBuilder sb = new StringBuilder();
         for (String name : names) {
             Containers.Item item = Containers.find(ctx, name);
             if (item == null) {
-                sb.append("docker: 没有这个容器：").append(name).append('\n');
+                sb.append(ctx.getString(R.string.cli_no_container, name));
                 continue;
             }
             // 守卫与多 tab 对齐：只有「该容器还有活会话」才拦（控制台掐不了别人的
             // tab，硬删会留下被 proot 占着的目录）；「活动容器但已停」允许删，
             // 删除后的活动容器落位由 Containers.remove 统一处理。
             if (item.isRunning()) {
-                sb.append("docker: 容器 ").append(name)
-                        .append(" 还有运行中的会话，先在 容器管理 → ").append(name)
-                        .append(" → 停止，再删除\n");
+                sb.append(ctx.getString(R.string.cli_rm_busy, name, name));
                 continue;
             }
             if (!Containers.remove(ctx, name)) {
-                sb.append("docker: 删除容器 ").append(name).append(" 失败（目录被占用？）\n");
+                sb.append(ctx.getString(R.string.cli_rm_failed, name));
                 continue;
             }
             sb.append(name).append('\n');
@@ -413,10 +409,10 @@ public final class DockerCli {
 
     private static String rmi(Context ctx, String[] args) throws IOException {
         if (args.length == 0) {
-            return "docker: 用法 docker rmi IMAGE\n";
+            return ctx.getString(R.string.cli_usage_rmi);
         }
         Containers.removeImage(ctx, args[0]);
-        return "已删除镜像 " + Containers.normalizeImage(args[0]) + "\n";
+        return ctx.getString(R.string.cli_image_deleted, Containers.normalizeImage(args[0]));
     }
 
     /* -------------------- 导入归档 -------------------- */
@@ -445,8 +441,7 @@ public final class DockerCli {
             }
         }
         if (path == null) {
-            return "docker: 用法 docker load -i 文件.tar[.gz] [镜像名]\n"
-                    + "（不支持从 stdin 读：容器里管道输入过不来，请先落到文件）\n";
+            return ctx.getString(R.string.cli_usage_load);
         }
         return doImport(ctx, path, refHint, true);
     }
@@ -469,7 +464,7 @@ public final class DockerCli {
             }
         }
         if (path == null) {
-            return "docker: 用法 docker import 文件.tar[.gz] [名:标签]\n";
+            return ctx.getString(R.string.cli_usage_import);
         }
         return doImport(ctx, path, refHint, false);
     }
@@ -477,12 +472,10 @@ public final class DockerCli {
     private static String doImport(Context ctx, String path, String refHint, boolean loadMode) {
         File file = resolveCliPath(ctx, path);
         if (file == null || !file.isFile()) {
-            return "docker: 找不到文件：" + path
-                    + "\n（容器里看到的路径要能对应到真实文件：/sdcard/... 需要存储权限，"
-                    + "/root/... 是容器自己的 home）\n";
+            return ctx.getString(R.string.cli_file_missing, path);
         }
         if (file.length() == 0) {
-            return "docker: 文件是空的：" + path + "\n";
+            return ctx.getString(R.string.cli_file_empty, path);
         }
         try {
             ImageImporter.Result r = ImageImporter.importArchive(ctx, file, refHint,
@@ -493,9 +486,9 @@ public final class DockerCli {
                         }
                     });
             StringBuilder sb = new StringBuilder();
-            sb.append("格式: ").append(r.format).append('\n');
+            sb.append(ctx.getString(R.string.cli_import_format, r.format));
             if (r.layers > 1) {
-                sb.append("层数: ").append(r.layers).append('\n');
+                sb.append(ctx.getString(R.string.cli_import_layers, r.layers));
             }
             if (r.note != null) {
                 sb.append(r.note).append('\n');
@@ -504,11 +497,12 @@ public final class DockerCli {
                 sb.append("Loaded image: ").append(r.ref).append('\n');
             } else {
                 sb.append("sha256:").append(idOf(r.ref)).append('\n');
-                sb.append("已导入镜像 ").append(r.ref).append('\n');
+                sb.append(ctx.getString(R.string.cli_import_done, r.ref));
             }
             return sb.toString();
         } catch (Exception e) {
-            return "docker: 导入失败：" + e.getMessage() + "\n";
+            return ctx.getString(R.string.cli_import_failed,
+                    dev.dualterm.util.ResException.describe(ctx, e));
         }
     }
 
@@ -567,7 +561,7 @@ public final class DockerCli {
 
     private static String pull(Context ctx, String[] args) {
         if (args.length == 0) {
-            return "docker: 用法 docker pull 名[:标签]（如 alpine:3.21 / debian:12 / ghcr.io/owner/app:tag）\n";
+            return ctx.getString(R.string.cli_usage_pull);
         }
         try {
             // 写法归一化与 alpine/Hub 的分发都收在 Containers.pull，
@@ -575,9 +569,10 @@ public final class DockerCli {
             // 否则几十秒到几分钟的拉取只有一个「执行中…」
             ProgressSink sink = progressSink;
             String pulled = Containers.pull(ctx, args[0], sink == null ? null : sink::line);
-            return "Pulled " + pulled + "\n";
+            return ctx.getString(R.string.cli_pulled, pulled);
         } catch (Exception e) {
-            return "docker: pull 失败：" + e.getMessage() + "\n";
+            return ctx.getString(R.string.cli_pull_failed,
+                    dev.dualterm.util.ResException.describe(ctx, e));
         }
     }
 
@@ -589,65 +584,33 @@ public final class DockerCli {
         if (args.length == 0) {
             String hub = Containers.hubMirror(ctx);
             String alpine = Containers.alpineMirror(ctx);
-            return "镜像源设置\n"
-                    + "  hub    " + (hub.isEmpty() ? "官方直连（registry-1.docker.io）" : hub) + "\n"
-                    + "  alpine " + (alpine.isEmpty() ? "官方直连（dl-cdn.alpinelinux.org）" : alpine) + "\n"
-                    + "\n"
-                    + "设置：docker mirror hub docker.1ms.run\n"
-                    + "恢复官方：docker mirror hub clear\n";
+            return ctx.getString(R.string.cli_mirror_show,
+                    hub.isEmpty() ? ctx.getString(R.string.cli_mirror_official_hub) : hub,
+                    alpine.isEmpty() ? ctx.getString(R.string.cli_mirror_official_alpine) : alpine);
         }
         String which = args[0];
         if (!"hub".equals(which) && !"alpine".equals(which)) {
-            return "docker: 用法 docker mirror [hub|alpine] [地址|clear]\n";
+            return ctx.getString(R.string.cli_usage_mirror);
         }
         String current = "hub".equals(which) ? Containers.hubMirror(ctx) : Containers.alpineMirror(ctx);
+        String direct = ctx.getString(R.string.cli_mirror_direct);
         if (args.length == 1) {
-            return "docker: " + which + " 当前 " + (current.isEmpty() ? "官方直连" : current)
-                    + "\n用法 docker mirror " + which + " <地址|clear>\n";
+            return ctx.getString(R.string.cli_mirror_current, which,
+                    current.isEmpty() ? direct : current);
         }
         try {
             String v = "hub".equals(which)
                     ? Containers.setHubMirror(ctx, args[1])
                     : Containers.setAlpineMirror(ctx, args[1]);
-            return "mirror " + which + " → " + (v.isEmpty() ? "官方直连" : v) + "\n";
+            return ctx.getString(R.string.cli_mirror_set, which, v.isEmpty() ? direct : v);
         } catch (Exception e) {
-            return "docker: " + e.getMessage() + "\n";
+            return ctx.getString(R.string.cli_err_prefix,
+                    dev.dualterm.util.ResException.describe(ctx, e));
         }
     }
 
-    private static String help() {
-        return "用法: docker COMMAND\n"
-                + "\n"
-                + "容器\n"
-                + "  ps [-a]                  列出容器（-a 含已停止）\n"
-                + "  run [--name N] [-v h:g] [-p 端口] [-e K=V] [-w 目录] IMAGE [命令…]\n"
-                + "                           用镜像创建容器（进入：容器管理 → 启动并切换）；\n"
-                + "                           -e / -w / 命令 记为该容器的启动配置，下次进入生效；\n"
-                + "                           -v 宿主:容器 记为该容器的专属绑定（不动全局绑定）\n"
-                + "  rm NAME                  删除容器（不动镜像）\n"
-                + "  start / stop NAME        只给提示：启停在 容器管理 里做\n"
-                + "\n"
-                + "镜像\n"
-                + "  images                   列出镜像\n"
-                + "  pull 名[:标签]          拉镜像：alpine 版本走官方源（约 3MB），\n"
-                + "                           其余匿名拉取（gzip 层，几十 MB 起）；\n"
-                + "                           ghcr.io/owner/app 等公共 registry 可直连\n"
-                + "  load -i FILE [名]        导入 docker save 的 tar（含层叠/whiteout）\n"
-                + "  import FILE [名:标签]    导入 docker export 的扁平 rootfs tar\n"
-                + "  rmi IMAGE                删除镜像（有容器在用时拒绝）\n"
-                + "\n"
-                + "其他\n"
-                + "  mirror [hub|alpine] [地址|clear]\n"
-                + "                           查看或设置拉取镜像源（国内网络直连 Hub 失败时换源）\n"
-                + "  info / version / help\n"
-                + "\n"
-                + "说明: 这是 PRoot 容器，镜像只是模板，容器各自持有一份可写 rootfs；\n"
-                + "      这些命令只在 App 的「容器管理控制台」里可用，容器内没有 docker 命令，\n"
-                + "      所以不会和镜像自带的同名程序冲突。\n"
-                + "      不支持 build / push / compose / 网络管理。\n"
-                + "      -p 只收同端口直通（8080 或 8080:8080）：容器和手机共用网络栈，\n"
-                + "      没有 NAT 可做映射；容器内监听 0.0.0.0:8080，手机即可访问 127.0.0.1:8080。\n"
-                + "      导入的镜像架构必须与设备一致（如 arm64-v8a）。\n";
+    private static String help(Context ctx) {
+        return ctx.getString(R.string.cli_help);
     }
 
     /* -------------------- 小工具 -------------------- */

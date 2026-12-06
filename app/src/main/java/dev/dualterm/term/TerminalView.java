@@ -25,6 +25,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.view.ScaleGestureDetector;
+import dev.dualterm.R;
 
 /**
  * 终端渲染 + 输入。
@@ -706,10 +707,10 @@ public class TerminalView extends View {
         }
         if (imeTakeover) {
             hideIme();
-            hint("英文：字母逐键直发");
+            hint(getContext().getString(R.string.ime_direct_hint));
         } else {
             showIme();
-            hint("中文：输入法接管键盘组词");
+            hint(getContext().getString(R.string.ime_takeover_hint));
         }
         return true;
     }
@@ -803,7 +804,7 @@ public class TerminalView extends View {
         boolean truncated = dev.dualterm.util.PasteSanitize.wasTruncated(text);
         text = dev.dualterm.util.PasteSanitize.sanitize(text);
         if (text.isEmpty()) {
-            hint("剪贴板里没有可粘贴的文本");
+            hint(getContext().getString(R.string.paste_empty));
             return;
         }
         boolean multi = dev.dualterm.util.PasteSanitize.countLines(text) > 1;
@@ -814,7 +815,7 @@ public class TerminalView extends View {
             doPaste(text);
         }
         if (truncated) {
-            hint("内容过大，已截断到 512KB");
+            hint(getContext().getString(R.string.paste_truncated));
         }
     }
 
@@ -843,21 +844,20 @@ public class TerminalView extends View {
         box.addView(preview);
 
         android.widget.TextView note = new android.widget.TextView(ctx);
-        note.setText("\n当前程序没开启括号粘贴，这 " + lineCount + " 行会分批当作输入，"
-                + "每个换行都相当于按一次回车。\n\n确定粘贴？");
+        note.setText(ctx.getString(R.string.paste_multi_note, lineCount));
         note.setTextSize(13);
         box.addView(note);
 
         final android.widget.CheckBox mute = new android.widget.CheckBox(ctx);
-        mute.setText("以后不再提示（菜单 → 屏幕内容 可恢复）");
+        mute.setText(R.string.paste_mute);
         mute.setTextSize(12);
         box.addView(mute);
 
         new android.app.AlertDialog.Builder(ctx)
-                .setTitle("粘贴多行文本")
+                .setTitle(R.string.paste_multi_title)
                 .setView(box)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("粘贴", new android.content.DialogInterface.OnClickListener() {
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.menu_paste, new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
                         if (mute.isChecked()) {
@@ -872,7 +872,7 @@ public class TerminalView extends View {
     }
 
     /** 前 3 行、每行到 60 个字符的预览；被裁的地方用 … 标出来。 */
-    private static String previewOf(String text, int lineCount) {
+    private String previewOf(String text, int lineCount) {
         String[] lines = text.split("\r", -1);
         StringBuilder sb = new StringBuilder();
         int shown = Math.min(3, lines.length);
@@ -887,7 +887,7 @@ public class TerminalView extends View {
             }
         }
         if (lineCount > shown) {
-            sb.append("\n…（还有 ").append(lineCount - shown).append(" 行）");
+            sb.append(getContext().getString(R.string.paste_more, lineCount - shown));
         }
         return sb.toString();
     }
@@ -929,7 +929,7 @@ public class TerminalView extends View {
         }
         invalidate();
         // 真正写出去了才报字数：多行确认框取消时不该留下「已粘贴」的提示
-        hint("已粘贴 " + text.length() + " 个字符");
+        hint(getContext().getString(R.string.paste_done, text.length()));
     }
 
     /* -------------------- 搜索 -------------------- */
@@ -1050,20 +1050,20 @@ public class TerminalView extends View {
         ClipboardManager cm =
                 (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null) {
-            hint("剪贴板不可用");
+            hint(getContext().getString(R.string.clip_unavailable));
             return null;
         }
         try {
             ClipData clip = cm.getPrimaryClip();
             if (clip == null || clip.getItemCount() == 0) {
-                hint("剪贴板是空的（或读取被拒绝）");
+                hint(getContext().getString(R.string.clip_empty));
                 return null;
             }
             ClipData.Item item = clip.getItemAt(0);
             CharSequence text = item == null ? null : item.coerceToText(getContext());
             return text == null ? null : text.toString();
         } catch (Exception e) {
-            hint("读取剪贴板失败：" + e.getMessage());
+            hint(getContext().getString(R.string.clip_read_failed, String.valueOf(e.getMessage())));
             return null;
         }
     }
@@ -1084,14 +1084,27 @@ public class TerminalView extends View {
         }
         try {
             cm.setPrimaryClip(ClipData.newPlainText("terminal", text));
-            hint("已复制当前屏 " + text.length() + " 个字符");
+            hint(getContext().getString(R.string.copy_screen_toast, text.length()));
         } catch (Exception e) {
-            hint("复制失败：" + e.getMessage());
+            hint(getContext().getString(R.string.copy_failed, String.valueOf(e.getMessage())));
         }
     }
 
     private void hint(String message) {
         android.widget.Toast.makeText(getContext(), message, android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    /**
+     * 本类的取串入口。
+     *
+     * <p>自定义 View 没有 {@code getString}，为了不在几十处重复写
+     * {@code getContext().getString}，这里留一个薄封装——底层仍然是
+     * {@link android.content.res.Resources#getString}，不另立翻译逻辑。
+     * 界面上任何一句人话都必须从这里（或 {@code getContext().getString}）出，
+     * 包括绘制用的按钮文字与「还有 N 行」这类小尾巴。
+     */
+    private String str(int res, Object... args) {
+        return getContext().getString(res, args);
     }
 
     /** 视口整体平移 delta 行（负 = 看更早的内容），夹在 scrollback 范围内。 */
@@ -1487,7 +1500,7 @@ public class TerminalView extends View {
         TerminalEmulator e = session.getEmulator();
         String text = e.getSelectionText(selStartRow, selStartCol, selEndRow, selEndCol);
         if (text.isEmpty()) {
-            hint("选区里没有文本");
+            hint(getContext().getString(R.string.sel_empty));
             return;
         }
         ClipboardManager cm =
@@ -1497,9 +1510,9 @@ public class TerminalView extends View {
         }
         try {
             cm.setPrimaryClip(ClipData.newPlainText("terminal", text));
-            hint("已复制 " + text.length() + " 个字符");
+            hint(getContext().getString(R.string.copy_all_toast, text.length()));
         } catch (Exception ex) {
-            hint("复制失败：" + ex.getMessage());
+            hint(getContext().getString(R.string.copy_failed, String.valueOf(ex.getMessage())));
         }
         clearSelection();
     }
@@ -2363,7 +2376,7 @@ public class TerminalView extends View {
      * 命中区各自记 rect，onTouchEvent 的 DOWN 在最前面拦截。
      */
     private void drawSelectionBar(Canvas canvas) {
-        String[] labels = {"复制", "全选", "取消"};
+        String[] labels = {str(R.string.sel_copy), str(R.string.sel_select_all), str(R.string.sel_cancel)};
         uiPaint.setTextSize(sp(12));
 
         float h = dp(30);
@@ -2418,7 +2431,7 @@ public class TerminalView extends View {
      * 光标不画、新输出看不见，很容易以为程序卡死。
      */
     private void drawScrollPill(Canvas canvas) {
-        String label = "↓ " + scrollOffset + " 行 · 回到底部";
+        String label = getContext().getString(R.string.scroll_back, scrollOffset);
         uiPaint.setTextSize(sp(11));
         uiPaint.setColor(0xFF101014);
 
@@ -2607,7 +2620,7 @@ public class TerminalView extends View {
         uiPaint.setColor(COLOR_HINT);
         // 长按不再绑菜单（长按留给将来的选区），所以这里只教「怎么起会话」，
         // 菜单入口在可见控件上：顶栏右上角的三点 / 长按键行的 ⌨
-        String hint = "点左上角「本地 / 容器」开始 · 菜单在顶栏右上角";
+        String hint = str(R.string.empty_hint);
         float w = uiPaint.measureText(hint);
         canvas.drawText(hint, Math.max(padX, (getWidth() - w) / 2f),
                 getHeight() / 2f, uiPaint);

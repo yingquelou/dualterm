@@ -1,5 +1,7 @@
 package dev.dualterm.container;
 
+import dev.dualterm.R;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -70,9 +72,9 @@ public final class ImageConfig {
         return out.toArray(new String[0]);
     }
 
-    public String describe() {
+    public String describe(android.content.res.Resources res) {
         if (!hasCommand()) {
-            return "镜像未声明启动命令";
+            return res.getString(R.string.image_no_command);
         }
         return String.join(" ", command());
     }

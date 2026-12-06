@@ -63,7 +63,7 @@ public final class ContainerDetail {
         void volumes(Containers.Item item, Runnable onClosed);
 
         /** 登记一项「已保存、待重启才生效」的改动（同时刷新状态行）。 */
-        void markPending(String scope, String label);
+        void markPending(String scope, int labelRes);
 
         /**
          * 换来源镜像：选镜像、二次确认、替换 rootfs 全由宿主负责。
@@ -102,6 +102,18 @@ public final class ContainerDetail {
     /** 换镜像成功后要整页重建：记住构造参数，不必再向宿主多要一个入口。 */
     private Executor bg;
     private Actions actions;
+
+    /**
+     * 取串只有一条路（第 36 节）：这个类不是 View，也没有 Context，宿主是 Activity，
+     * 所以收一个薄封装，别在方法体里到处 {@code activity.getString(...)}。
+     */
+    private String getString(int res) {
+        return activity.getString(res);
+    }
+
+    private String getString(int res, Object... args) {
+        return activity.getString(res, args);
+    }
 
     private ContainerDetail(Activity activity) {
         this.activity = activity;
@@ -157,29 +169,32 @@ public final class ContainerDetail {
                 "rootfs");
         title.setText(item.name);
 
-        section("只读");
-        add("类型", "容器（从镜像物化，自带可写 rootfs）");
-        add("状态", item.isRunning() ? "运行中" : "已停止");
-        add("创建时间", TIME.format(time(item.createdAt)));
-        final TextView sizeValue = add("rootfs 占用", "计算中…");
-        add("存储路径", rootfs.getAbsolutePath());
+        section(R.string.detail_section_readonly);
+        add(R.string.detail_type, getString(R.string.detail_type_container));
+        add(R.string.detail_status, getString(item.isRunning()
+                ? R.string.state_running : R.string.state_stopped));
+        add(R.string.detail_created, TIME.format(time(item.createdAt)));
+        final TextView sizeValue = add(R.string.detail_rootfs_size, getString(R.string.detail_calculating));
+        add(R.string.detail_storage_path, rootfs.getAbsolutePath());
         // 登录 shell 是从镜像的 /etc/passwd 推出来的，不是用户选的——放只读区，
         // 免得有人以为改这里能换 shell（能换的是启动方式里的自定义命令）。
-        add("登录 shell", loginShell(rootfs) + "  （来自 /etc/passwd，随镜像而定）");
-        add("时区", Tz.forContainer(rootfs, java.util.TimeZone.getDefault(),
-                System.currentTimeMillis()) + "  （按手机时区，可被启动配置的 TZ 覆盖）");
-        add("固定挂载", fixedMounts(item));
+        add(R.string.detail_login_shell,
+                getString(R.string.detail_shell_note, loginShell(rootfs)));
+        add(R.string.detail_tz, getString(R.string.detail_tz_note,
+                Tz.forContainer(rootfs, java.util.TimeZone.getDefault(),
+                        System.currentTimeMillis())));
+        add(R.string.detail_fixed_mounts, fixedMounts(item));
         ImageConfig img = Containers.imageConfig(activity, item.image);
-        add("镜像声明的启动命令", img.hasCommand()
-                ? String.join(" ", img.command()) : "镜像未声明（ENTRYPOINT / CMD 都为空）");
-        add("镜像声明的工作目录", img.workdir.isEmpty() ? "未声明" : img.workdir);
+        add(R.string.detail_image_cmd, img.hasCommand()
+                ? String.join(" ", img.command()) : getString(R.string.detail_image_cmd_none));
+        add(R.string.detail_image_workdir,
+                img.workdir.isEmpty() ? getString(R.string.detail_undeclared) : img.workdir);
         if (img.env.length > 0) {
             // 逐行列出来：这些值会真的进容器的环境，排查「容器里怎么是这个值」时要用
-            add("镜像声明的环境变量", String.join("\n", img.env));
+            add(R.string.detail_image_env, String.join("\n", img.env));
         }
         addImageDeclared(img);
-        add("注意", "删除容器会连同 rootfs 一起删掉，容器里装的软件与写的文件都不保留；"
-                + "镜像和宿主绑定目录不受影响。");
+        add(R.string.detail_note, getString(R.string.detail_delete_warn));
 
         // 递归数几万个文件，不能在 UI 线程做（与镜像大小缓存同一套理由）。
         bg.execute(() -> {
@@ -188,9 +203,9 @@ public final class ContainerDetail {
         });
 
         /* ---------- 可写 ---------- */
-        section("可写");
+        section(R.string.detail_section_writable);
 
-        addEditable("来源镜像", item.image, () ->
+        addEditable(R.string.detail_source_image, item.image, () ->
                 actions.reimage(item, new Runnable() {
                     @Override
                     public void run() {
@@ -208,14 +223,15 @@ public final class ContainerDetail {
         final StartConfig cfg = Containers.startConfig(activity, item.name);
         // 值要能被「保存后回写」：用字段而不是局部变量，否则初始化式里的匿名类
         // 会引用到还没赋值的变量（Java 不允许）
-        startRow = addEditable("启动方式", cfg.describe(), () ->
+        startRow = addEditable(R.string.detail_start_config, cfg.describe(activity.getResources()), () ->
                 StartConfigDialog.show(activity, item, new Runnable() {
                     @Override
                     public void run() {
                         // 保存后就地刷新这一行：用户刚设的值马上可见（重启仍由菜单决定）
-                        startRow.setText(Containers.startConfig(activity, item.name).describe());
+                        startRow.setText(Containers.startConfig(activity, item.name)
+                                .describe(activity.getResources()));
                         actions.markPending(dev.dualterm.util.PendingRestart.scopeOf(item.name),
-                                "启动配置");
+                                R.string.pending_start_config);
                         // 绑定目录那一行的尾巴也写着「有改动待应用」，它同样是刚变的
                         // 状态；不一起刷就会出现「上行说待应用、下行不说」的自相矛盾
                         if (volumesRow != null) {
@@ -224,7 +240,7 @@ public final class ContainerDetail {
                     }
                 }));
 
-        volumesRow = addEditable("绑定目录", volumesText(item), () ->
+        volumesRow = addEditable(R.string.detail_volumes, volumesText(item), () ->
                 actions.volumes(item, new Runnable() {
                     @Override
                     public void run() {
@@ -234,21 +250,21 @@ public final class ContainerDetail {
 
         /* ---------- 动作 ---------- */
         if (item.isRunning()) {
-            button("切换", false, v -> {
+            button(R.string.detail_action_switch, false, v -> {
                 dismiss();
                 actions.switchTo(item);
             });
-            button("停止", false, v -> {
+            button(R.string.detail_action_stop, false, v -> {
                 dismiss();
                 actions.stop(item);
             });
         } else {
-            button("启动并切换", false, v -> {
+            button(R.string.detail_action_start, false, v -> {
                 dismiss();
                 actions.switchTo(item);
             });
         }
-        button("删除", true, v -> {
+        button(R.string.detail_action_delete, true, v -> {
             dismiss();
             actions.remove(item);
         });
@@ -257,50 +273,54 @@ public final class ContainerDetail {
     private void buildImage(final Containers.Image image, final Actions actions) {
         title.setText(image.name);
 
-        section("只读");
-        add("类型", "镜像（只读模板，容器各自持有一份副本）");
+        section(R.string.detail_section_readonly);
+        add(R.string.detail_type, getString(R.string.detail_type_image));
 
         long size = Containers.cachedImageSize(activity, image.name);
-        add("大小", size < 0 ? "未缓存（下次打开镜像列表会补齐）" : Containers.humanSize(size));
+        add(R.string.detail_size, size < 0
+                ? getString(R.string.detail_size_unknown) : Containers.humanSize(size));
         if (image.createdAt > 0) {
-            add("导入时间", TIME.format(time(image.createdAt)));
+            add(R.string.detail_imported, TIME.format(time(image.createdAt)));
         }
 
         List<String> users = Containers.containersUsing(activity, image.name);
-        add("被容器使用", users.isEmpty()
-                ? "没有容器基于它，可以直接删除"
-                : users.size() + " 个：" + String.join("、", users));
-        add("存储路径", image.rootfs.getParentFile().getAbsolutePath());
-        add("架构", archOf(image.rootfs));
+        add(R.string.detail_used_by, users.isEmpty()
+                ? getString(R.string.detail_used_by_none)
+                : getString(R.string.detail_used_by_count, users.size(),
+                        String.join(getString(R.string.list_sep), users)));
+        add(R.string.detail_storage_path, image.rootfs.getParentFile().getAbsolutePath());
+        add(R.string.detail_arch, archOf(image.rootfs));
 
         // 镜像的 ENTRYPOINT / CMD 是「这个镜像是干什么的」最直接的线索：
         // nginx 的 CMD 写着 nginx -g 'daemon off;'，不看这一行只会觉得它「进来是个 shell」。
         ImageConfig cfg = Containers.imageConfig(activity, image.name);
-        add("ENTRYPOINT", cfg.entrypoint.length == 0
-                ? "未声明" : String.join(" ", cfg.entrypoint));
-        add("CMD", cfg.cmd.length == 0 ? "未声明" : String.join(" ", cfg.cmd));
-        add("工作目录", cfg.workdir.isEmpty() ? "未声明" : cfg.workdir);
-        add("环境变量", cfg.env.length == 0 ? "未声明" : String.join("\n", cfg.env));
+        add(R.string.detail_entrypoint, cfg.entrypoint.length == 0
+                ? getString(R.string.detail_undeclared) : String.join(" ", cfg.entrypoint));
+        add(R.string.detail_cmd, cfg.cmd.length == 0
+                ? getString(R.string.detail_undeclared) : String.join(" ", cfg.cmd));
+        add(R.string.detail_workdir,
+                cfg.workdir.isEmpty() ? getString(R.string.detail_undeclared) : cfg.workdir);
+        add(R.string.detail_env, cfg.env.length == 0
+                ? getString(R.string.detail_undeclared) : String.join("\n", cfg.env));
         addImageDeclared(cfg);
-        add("登录 shell", loginShell(image.rootfs));
-        add("来自", "拉取或导入时的名字就是身份；重新拉取同名镜像会覆盖它的 rootfs。");
+        add(R.string.detail_login_shell, loginShell(image.rootfs));
+        add(R.string.detail_image_from, getString(R.string.detail_image_from_note));
 
-        section("可写");
-        add("镜像内容", "只读模板，容器内的改动不会回流到这里。"
-                + "要换内容请重新 pull 或导入 tar（同名覆盖），或基于它新建容器再改。");
+        section(R.string.detail_section_writable);
+        add(R.string.detail_image_content, getString(R.string.detail_image_content_note));
 
-        button("基于它新建容器", false, v -> {
+        button(R.string.detail_new_from, false, v -> {
             dismiss();
             actions.newFrom(image);
         });
-        Button remove = button("删除镜像", true, v -> {
+        Button remove = button(R.string.detail_delete_image, true, v -> {
             dismiss();
             actions.removeImage(image);
         });
         if (!users.isEmpty()) {
             // 被占用时直接禁掉，比让用户点删除、读一遍确认、再吃一个报错友好得多
             remove.setEnabled(false);
-            remove.setText("删除镜像（使用中）");
+            remove.setText(R.string.detail_delete_image_busy);
         }
     }
 
@@ -318,15 +338,15 @@ public final class ContainerDetail {
      */
     private void addImageDeclared(ImageConfig cfg) {
         if (cfg.labels.length > 0) {
-            add("标签（LABEL）", labelsText(cfg.labels));
+            add(R.string.detail_labels, labelsText(cfg.labels));
         }
         if (cfg.exposed.length > 0) {
-            add("声明端口", String.join("、", cfg.exposed)
-                    + "  （镜像声明，本应用不做端口映射：容器与宿主共用网络）");
+            add(R.string.detail_exposed, getString(R.string.detail_exposed_note,
+                    String.join(getString(R.string.list_sep), cfg.exposed)));
         }
         if (!cfg.user.isEmpty()) {
-            add("声明运行用户", cfg.user
-                    + "  （镜像声明，本应用恒以 uid 0 启动）");
+            add(R.string.detail_declared_user,
+                    getString(R.string.detail_user_note, cfg.user));
         }
     }
 
@@ -342,7 +362,7 @@ public final class ContainerDetail {
             }
             sb.append(labels[i]);
         }
-        return sb.append("\n… 还有 ").append(labels.length - 10).append(" 条").toString();
+        return sb.append(getString(R.string.detail_labels_more, labels.length - 10)).toString();
     }
 
     /**
@@ -353,12 +373,15 @@ public final class ContainerDetail {
     private String volumesText(Containers.Item item) {
         int own = Volumes.list(activity, item.name).size();
         int global = Volumes.list(activity).size();
-        String text = "本容器 " + (own == 0 ? "无专属绑定" : own + " 条")
-                + " · 全局 " + (global == 0 ? "无" : global + " 条（对所有容器生效）");
+        String text = getString(R.string.detail_volumes_summary,
+                own == 0 ? getString(R.string.detail_volumes_own_none)
+                        : getString(R.string.detail_volumes_own_count, own),
+                global == 0 ? getString(R.string.detail_volumes_global_none)
+                        : getString(R.string.detail_volumes_global_count, global));
         for (dev.dualterm.util.PendingRestart.Entry e
                 : dev.dualterm.util.PendingRestart.list(activity)) {
             if (e.touches(item.name)) {
-                return text + " · 有改动待应用";
+                return text + getString(R.string.detail_pending_suffix);
             }
         }
         return text;
@@ -369,18 +392,18 @@ public final class ContainerDetail {
         StringBuilder sb = new StringBuilder();
         sb.append("/root  ←  ").append(item.home(activity).getAbsolutePath());
         sb.append("\n/tmp  ←  ").append(ContainerBootstrap.tmpDir(activity).getAbsolutePath())
-                .append("（所有容器共用）");
-        sb.append("\n/dev /proc /sys  ←  宿主同名目录");
+                .append(getString(R.string.detail_mount_shared));
+        sb.append("\n/dev /proc /sys").append(getString(R.string.detail_mount_host));
         sb.append("\n/sdcard  ←  /sdcard")
-                .append(new File("/sdcard").exists() ? "" : "（本机没有 /sdcard，未挂载）");
+                .append(new File("/sdcard").exists() ? "" : getString(R.string.detail_mount_nosdcard));
         return sb.toString();
     }
 
     /** 登录 shell：从镜像的 /etc/passwd 推（Debian 是 bash，Alpine 是 sh）。 */
-    private static String loginShell(File rootfs) {
+    private String loginShell(File rootfs) {
         File passwd = new File(rootfs, "etc/passwd");
         if (!passwd.isFile()) {
-            return "/bin/sh（rootfs 里没有 /etc/passwd，回退）";
+            return getString(R.string.detail_shell_no_passwd);
         }
         try {
             String content = new String(java.nio.file.Files.readAllBytes(passwd.toPath()),
@@ -388,22 +411,23 @@ public final class ContainerDetail {
             String shell = Containers.loginShellFromPasswd(content, "root");
             String rel = shell.startsWith("/") ? shell.substring(1) : shell;
             if (!Containers.existsInRootfs(rootfs, rel)) {
-                return shell + "（rootfs 里不存在，实际回退 /bin/sh）";
+                return getString(R.string.detail_shell_missing, shell);
             }
             return shell;
         } catch (Exception e) {
-            return "/bin/sh（/etc/passwd 读取失败）";
+            return getString(R.string.detail_shell_unreadable);
         }
     }
 
     /** 架构 + 与本机是否一致；不一致时启动会 SIGBUS，这里提前说出来。 */
-    private static String archOf(File rootfs) {
+    private String archOf(File rootfs) {
         String actual = ImageImporter.detectArch(rootfs);
         if (actual == null) {
-            return "读不出来（rootfs 里没找到可识别的 ELF）";
+            return getString(R.string.detail_arch_unknown);
         }
-        String problem = Containers.archProblem(rootfs);
-        return problem == null ? actual + " · 与本机一致" : actual + " · " + problem;
+        String problem = Containers.archProblem(activity, rootfs);
+        return problem == null ? getString(R.string.detail_arch_same, actual)
+                : actual + " · " + problem;
     }
 
     private void dismiss() {
@@ -413,7 +437,7 @@ public final class ContainerDetail {
     }
 
     /** 分区标题：只读 / 可写。分隔线 + 小字，滚动到中间也知道自己在哪一段。 */
-    private void section(String label) {
+    private void section(int labelRes) {
         LinearLayout wrap = new LinearLayout(themed);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setPadding(dp(20), dp(12), dp(20), dp(2));
@@ -424,7 +448,7 @@ public final class ContainerDetail {
                 LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
 
         TextView tv = new TextView(themed);
-        tv.setText(label);
+        tv.setText(labelRes);
         tv.setTextSize(11);
         tv.setTextColor(activity.getColor(R.color.text_dim));
         tv.setPadding(0, dp(6), 0, 0);
@@ -434,25 +458,25 @@ public final class ContainerDetail {
     }
 
     /** 一行属性：小字标题 + 可选中复制的值。 */
-    private TextView add(String label, String value) {
-        return addRow(label, value, null);
+    private TextView add(int labelRes, String value) {
+        return addRow(labelRes, value, null);
     }
 
     /**
      * 可写的一行：值右侧一个「修改 ›」。整行可点，视觉上也与只读行区分开
      * （值用强调色），免得用户在只读行上白点。
      */
-    private TextView addEditable(String label, String value, final Runnable onClick) {
-        return addRow(label, value, onClick);
+    private TextView addEditable(int labelRes, String value, final Runnable onClick) {
+        return addRow(labelRes, value, onClick);
     }
 
-    private TextView addRow(String label, String value, final Runnable onClick) {
+    private TextView addRow(int labelRes, String value, final Runnable onClick) {
         LinearLayout row = new LinearLayout(themed);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(dp(20), dp(9), dp(20), dp(9));
 
         TextView key = new TextView(themed);
-        key.setText(label);
+        key.setText(labelRes);
         key.setTextSize(12);
         key.setTextColor(activity.getColor(R.color.text_dim));
         row.addView(key);
@@ -472,7 +496,7 @@ public final class ContainerDetail {
 
         if (onClick != null) {
             TextView more = new TextView(themed);
-            more.setText("修改 ›");
+            more.setText(R.string.detail_modify);
             more.setTextSize(12);
             more.setTextColor(0xFF7CE38B);
             more.setPadding(dp(8), 0, 0, 0);
@@ -483,7 +507,8 @@ public final class ContainerDetail {
                     onClick.run();
                 }
             });
-            A11y.asButton(row, label + "，可修改");
+            A11y.asButton(row, activity.getString(R.string.detail_editable_a11y,
+                    activity.getString(labelRes)));
         }
         row.addView(valueRow);
 
@@ -491,10 +516,10 @@ public final class ContainerDetail {
         return val;
     }
 
-    private Button button(String text, boolean danger, View.OnClickListener click) {
+    private Button button(int textRes, boolean danger, View.OnClickListener click) {
         Button b = (Button) android.view.LayoutInflater.from(themed)
                 .inflate(R.layout.action_button, buttons, false);
-        b.setText(text);
+        b.setText(textRes);
         if (danger) {
             // 危险色只在可用时给；被禁用（镜像还有容器在用）时退回灰，
             // 否则一个红色的「删除镜像（使用中）」看着像能点。

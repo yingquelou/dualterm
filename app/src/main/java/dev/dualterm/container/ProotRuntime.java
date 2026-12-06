@@ -6,6 +6,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
+import dev.dualterm.R;
 import dev.dualterm.term.LaunchSpec;
 import dev.dualterm.util.Fs;
 
@@ -29,31 +30,31 @@ public final class ProotRuntime extends ContainerRuntime {
 
     @Override
     public String displayName() {
-        return "PRoot（无 root，文件系统隔离）";
+        return ctx.getString(R.string.runtime_proot_plain);
     }
 
     @Override
     public void prepare(Progress progress) throws Exception {
-        progress.onProgress("检查镜像与容器…");
+        progress.onProgress(ctx.getString(R.string.rt_check_image_container));
         Containers.ensureBootstrap(ctx, progress);
-        progress.onProgress("检查 proot 运行时…");
+        progress.onProgress(ctx.getString(R.string.rt_check_proot));
         ContainerBootstrap.ensureProot(ctx);
         Fs.ensureDir(ContainerBootstrap.tmpDir(ctx));
-        progress.onProgress("容器已就绪");
+        progress.onProgress(ctx.getString(R.string.rt_container_ready));
     }
 
     @Override
     public LaunchSpec launchSpec(String containerName) throws Exception {
         Containers.Item item = Containers.find(ctx, containerName);
         if (item == null) {
-            throw new IllegalStateException("容器不存在：" + containerName
-                    + "\n可用：docker ps -a（或菜单 → 容器管理）");
+            throw new IllegalStateException(ctx.getString(
+                    R.string.rt_container_absent, containerName));
         }
         File proot = ContainerBootstrap.prootBin(ctx);
         File rootfs = item.rootfs(ctx);
         if (!Containers.existsInRootfs(rootfs, "bin/sh") && !Containers.existsInRootfs(rootfs, "bin/busybox")) {
-            throw new IllegalStateException("容器 " + containerName + " 的根文件系统不完整（缺 /bin/sh）"
-                    + "\n可重建 rootfs（/root 保留）：菜单 → 重建当前容器；属性页「来源镜像」可换一个");
+            throw new IllegalStateException(ctx.getString(
+                    R.string.rt_rootfs_incomplete, containerName));
         }
         // /usr/bin/env 没有可执行位时 proot 只会吐一句英文 "not executable"，
         // 用户不知道该怎么办。典型成因：老版本解包硬链接时丢过 x 位
@@ -61,16 +62,14 @@ public final class ProotRuntime extends ContainerRuntime {
         // 镜像本身可能也是好的（create 复制链路丢位），所以重建容器和重拉镜像都给出来
         File env = new File(rootfs, "usr/bin/env");
         if (env.exists() && !env.canExecute()) {
-            throw new IllegalStateException("容器 " + containerName + " 的 /usr/bin/env 没有可执行位，无法启动"
-                    + "\n先试重建（保留 /root，不影响镜像）：菜单 → 重建当前容器"
-                    + "\n仍不行说明镜像本身缺位：docker rmi " + item.image
-                    + " 后重新 pull / 导入");
+            throw new IllegalStateException(ctx.getString(
+                    R.string.rt_env_not_executable, containerName, item.image));
         }
-        String archProblem = Containers.archProblem(rootfs);
+        String archProblem = Containers.archProblem(ctx, rootfs);
         if (archProblem != null) {
             // 架构不对时 proot 只会吐一个 SIGBUS，用户完全看不出是镜像拉错了
-            throw new IllegalStateException("容器 " + containerName + " 无法启动：" + archProblem
-                    + "\n在属性页「来源镜像」换一个镜像（/root 保留），或重建 rootfs");
+            throw new IllegalStateException(ctx.getString(
+                    R.string.rt_container_unusable, containerName, archProblem));
         }
         File home = item.home(ctx);
         File tmp = ContainerBootstrap.tmpDir(ctx);
@@ -167,7 +166,7 @@ public final class ProotRuntime extends ContainerRuntime {
             args.add(c);
         }
 
-        return new LaunchSpec("容器 · " + containerName, args.toArray(new String[0]),
+        return new LaunchSpec(ctx.getString(R.string.chip_container, containerName), args.toArray(new String[0]),
                 env(home, tmp), home.getAbsolutePath());
     }
 

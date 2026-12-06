@@ -8,6 +8,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
+import dev.dualterm.R;
 import dev.dualterm.util.Fs;
 
 /**
@@ -88,10 +89,7 @@ public final class ContainerBootstrap {
             return bin;
         }
         // nativeLibraryDir 里没有 libproot.so：说明这个 ABI 的运行时没打进 APK
-        throw new IOException("缺少本机架构（" + abi() + "）的 proot 运行时"
-                + "\n请在工程根目录执行：bash scripts/fetch-runtime.sh " + abi()
-                + "（或 powershell -File scripts\\fetch-runtime.ps1 -Abi " + abi() + "）"
-                + "\n然后重新构建安装（本地模式不受影响）");
+        throw new IOException(ctx.getString(R.string.bootstrap_no_proot, abi(), abi(), abi()));
     }
 
     /* -------------------- 根文件系统 -------------------- */

@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.io.File;
+
+import dev.dualterm.R;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -152,18 +154,18 @@ public final class Volumes {
      * 所以「能绑定」不等于「能读取」——把原因显式标出来，免得容器里报
      * Permission denied 时让人以为是 App 的问题。
      */
-    public static String state(String[] item) {
+    public static int state(String[] item) {
         File f = new File(item[0]);
         if (!f.exists()) {
-            return "宿主路径不存在";
+            return R.string.vol_state_missing;
         }
         if (!f.isDirectory()) {
-            return "不是目录";
+            return R.string.vol_state_not_dir;
         }
         if (!f.canRead()) {
-            return "应用无权读取";
+            return R.string.vol_state_unreadable;
         }
-        return null;
+        return 0;
     }
 
     /** 生成 proot 的 -b 参数值：宿主[:容器内]。宿主机上不存在就返回 null。 */

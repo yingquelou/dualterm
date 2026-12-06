@@ -278,7 +278,8 @@ public final class KeyBar {
 
     private void addFullscreenKey() {
         btnFullscreen = makeNarrowKey(K_FULLSCREEN, 15);
-        btnFullscreen.setContentDescription("全屏");
+        btnFullscreen.setContentDescription(
+                btnFullscreen.getContext().getString(R.string.menu_fullscreen));
         btnFullscreen.setBackgroundResource(R.drawable.key_bg_func);
         btnFullscreen.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -322,10 +323,10 @@ public final class KeyBar {
         scroll.addView(box);
 
         final AlertDialog dlg = new AlertDialog.Builder(ctx)
-                .setTitle("快速访问栏")
+                .setTitle(R.string.keybar_quick_title)
                 .setView(scroll)
-                .setNegativeButton("恢复默认", null)
-                .setPositiveButton("完成", null)
+                .setNegativeButton(R.string.keybar_restore, null)
+                .setPositiveButton(R.string.keybar_done, null)
                 .create();
         dlg.setOnShowListener(new DialogInterface.OnShowListener() {
             @Override
@@ -349,7 +350,8 @@ public final class KeyBar {
     private void fillEditor(final LinearLayout box) {
         box.removeAllViews();
         box.addView(header(box.getContext(),
-                "已选 " + quickKeys.size() + "/" + MAX_KEYS + "（顺序＝从左到右）"));
+                box.getContext().getString(R.string.keybar_selected,
+                        quickKeys.size(), MAX_KEYS)));
 
         for (int i = 0; i < quickKeys.size(); i++) {
             final int index = i;
@@ -384,7 +386,7 @@ public final class KeyBar {
             box.addView(line);
         }
 
-        box.addView(header(box.getContext(), "可添加"));
+        box.addView(header(box.getContext(), box.getContext().getString(R.string.keybar_addable)));
         for (final Spec spec : CATALOG) {
             if (quickKeys.contains(spec)) {
                 continue;
@@ -411,7 +413,10 @@ public final class KeyBar {
         // 主题色染成看不见的深色，一行的文字开关反而更稳）
         LinearLayout fullLine = editorRow(box.getContext());
         final TextView fullLabel = editorLabel(box.getContext(),
-                "显示全屏键 " + K_FULLSCREEN + "：" + (showFullscreen ? "开" : "关"), COLOR_TEXT);
+                box.getContext().getString(R.string.keybar_show_fullscreen, K_FULLSCREEN,
+                        box.getContext().getString(showFullscreen
+                                ? R.string.menu_on : R.string.menu_off)),
+                COLOR_TEXT);
         fullLine.addView(fullLabel);
         fullLine.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -425,7 +430,7 @@ public final class KeyBar {
         box.addView(fullLine);
 
         box.addView(header(box.getContext(),
-                "⌨ 常驻行尾，不占名额——没有它就没有辅助键盘入口。"));
+                box.getContext().getString(R.string.keybar_kbd_note)));
     }
 
     private void move(int index, int delta) {
@@ -537,7 +542,8 @@ public final class KeyBar {
         }
         btnFullscreen.setText(on ? K_FULLSCREEN_ON : K_FULLSCREEN);
         btnFullscreen.setTextColor(on ? COLOR_ACCENT : COLOR_TEXT);
-        btnFullscreen.setContentDescription(on ? "退出全屏" : "全屏");
+        btnFullscreen.setContentDescription(btnFullscreen.getContext().getString(on
+                ? R.string.menu_exit_fullscreen : R.string.menu_fullscreen));
     }
 
     /* -------------------- 键的构造与行为 -------------------- */

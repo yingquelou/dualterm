@@ -1,3 +1,4 @@
+import dev.dualterm.R;
 import dev.dualterm.container.Containers;
 import dev.dualterm.container.Volumes;
 import dev.dualterm.term.Shells;
@@ -54,7 +55,7 @@ public class SecTest {
         for (String good : new String[]{"v24", "alpine:latest", "my.registry.io/app:v1",
                 "c_1.2-3", "imported:1731234567"}) {
             try {
-                Shells.checkSafeName("名字", good);
+                Shells.checkSafeName(R.string.shell_field_container, good);
                 pass++;
             } catch (RuntimeException e) {
                 fail("checkSafeName 应接受 " + good);
@@ -64,7 +65,7 @@ public class SecTest {
         for (String bad : new String[]{"$(id)", "a;b", "a b", "../etc/passwd", "'quote'",
                 "-flag", "", "\n", null}) {
             try {
-                Shells.checkSafeName("名字", bad);
+                Shells.checkSafeName(R.string.shell_field_container, bad);
                 fail("checkSafeName 应拒绝 " + bad);
             } catch (RuntimeException expected) {
                 pass++;
@@ -109,7 +110,7 @@ public class SecTest {
         // 复刻 DockerRuntime.launchSpec 的拼装方式，验证恶意 ref 在拼进脚本前就被拦截
         String malicious = "evil$(rm -rf /sdcard):latest";
         try {
-            Shells.checkSafeName("镜像名", malicious);
+            Shells.checkSafeName(R.string.shell_field_image, malicious);
             fail("拼装层应拦截恶意镜像名");
         } catch (RuntimeException expected) {
             pass++;

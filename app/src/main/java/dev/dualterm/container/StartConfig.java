@@ -1,7 +1,11 @@
 package dev.dualterm.container;
 
+import android.content.res.Resources;
+
 import java.util.ArrayList;
 import java.util.List;
+
+import dev.dualterm.R;
 
 /**
  * 单个容器的启动配置：怎么起、起在哪、带什么环境变量。
@@ -45,14 +49,15 @@ public final class StartConfig {
         this.env = env == null ? new String[0] : env;
     }
 
-    public static String modeName(int mode) {
+    /** 启动方式的显示名：资源 id（本类纯逻辑，不取串，见第 36 节）。 */
+    public static int modeNameRes(int mode) {
         switch (mode) {
             case MODE_IMAGE:
-                return "按镜像启动";
+                return R.string.startcfg_image_name;
             case MODE_CUSTOM:
-                return "自定义命令";
+                return R.string.startcfg_custom;
             default:
-                return "登录 shell";
+                return R.string.startcfg_shell_name;
         }
     }
 
@@ -66,8 +71,8 @@ public final class StartConfig {
      * 例：{@code 登录 shell}、{@code 按镜像启动 · nginx -g "daemon off;"}、
      * {@code 自定义命令 · cd /root/app && ./run.sh}。
      */
-    public String describe() {
-        StringBuilder sb = new StringBuilder(modeName(mode));
+    public String describe(Resources res) {
+        StringBuilder sb = new StringBuilder(res.getString(modeNameRes(mode)));
         if (mode == MODE_CUSTOM && !cmd.isEmpty()) {
             sb.append(" · ").append(cmd);
         }
@@ -75,9 +80,20 @@ public final class StartConfig {
             sb.append(" @ ").append(workdir);
         }
         if (env.length > 0) {
-            sb.append(" · ").append(env.length).append(" 个环境变量");
+            sb.append(" · ").append(res.getString(R.string.startcfg_env_count, env.length));
         }
         return sb.toString();
+    }
+
+    /** 环境变量块的校验错误：资源 id + 参数，由调用方渲染。 */
+    public static final class EnvError {
+        public final int messageRes;
+        public final Object[] args;
+
+        EnvError(int messageRes, Object... args) {
+            this.messageRes = messageRes;
+            this.args = args;
+        }
     }
 
     /* -------------------- 序列化 -------------------- */
@@ -128,7 +144,7 @@ public final class StartConfig {
      * 其余必须是 {@code NAME=VALUE}，NAME 还得是 shell 认的标识符——
      * 否则 {@code /usr/bin/env -i "a b=1"} 会在启动时整个失败，报错却指向容器。
      */
-    public static String validateEnv(String text) {
+    public static EnvError validateEnv(String text) {
         if (text == null || text.trim().isEmpty()) {
             return null;
         }
@@ -141,12 +157,11 @@ public final class StartConfig {
             }
             int eq = s.indexOf('=');
             if (eq <= 0) {
-                return "第 " + lineNo + " 行缺少 =：应写成 KEY=VALUE";
+                return new EnvError(R.string.startcfg_env_need_eq, lineNo);
             }
             String key = s.substring(0, eq).trim();
             if (!validName(key)) {
-                return "第 " + lineNo + " 行变量名不合法：" + key
-                        + "（只能用字母、数字、下划线，且不能以数字开头）";
+                return new EnvError(R.string.startcfg_env_bad_name, lineNo, key);
             }
         }
         return null;

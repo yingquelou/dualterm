@@ -169,7 +169,7 @@ public final class MenuSheet {
             // 二级首行：绿色组名 = 返回按钮（"‹" 提示可点回顶层）
             TextView back = addRow(rowsBox, "‹ " + g.title, true);
             // "‹" 读出来只是个标点，朗读文字换成动作本身，组名保留
-            A11y.asButton(back, "返回上一级，" + g.title);
+            A11y.asButton(back, activity.getString(R.string.menu_back_a11y, g.title));
             back.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {

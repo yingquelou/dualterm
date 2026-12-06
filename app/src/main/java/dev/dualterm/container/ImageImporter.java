@@ -11,7 +11,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import dev.dualterm.R;
 import dev.dualterm.util.Fs;
+import dev.dualterm.util.ResException;
+import dev.dualterm.util.Text;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -53,18 +56,18 @@ public final class ImageImporter {
     public static Result importArchive(Context ctx, File archive, String refHint,
                                        ContainerRuntime.Progress progress) throws IOException {
         if (archive == null || !archive.isFile()) {
-            throw new IOException("文件不存在：" + archive);
+            throw new ResException(Text.of(R.string.imp_err_file_missing, archive));
         }
         if (archive.length() == 0) {
-            throw new IOException("文件是空的：" + archive.getName());
+            throw new ResException(Text.of(R.string.imp_err_file_empty, archive.getName()));
         }
-        report(progress, "读取归档目录…");
+        report(progress, ctx.getString(R.string.imp_progress_scan));
         List<String> names;
         try (InputStream in = new FileInputStream(archive)) {
             names = TarGzExtractor.listNames(in, 8000);
         }
         if (names.isEmpty()) {
-            throw new IOException("不是有效的 tar 归档：" + archive.getName());
+            throw new ResException(Text.of(R.string.imp_err_not_tar, archive.getName()));
         }
 
         boolean dockerSave = names.contains("manifest.json");
@@ -83,7 +86,8 @@ public final class ImageImporter {
         String ref = pickRef(ctx, refHint, null);
         File rootfs = prepareTarget(ctx, ref);
 
-        report(progress, "解包 rootfs（" + Containers.humanSize(archive.length()) + "）…");
+        report(progress, ctx.getString(R.string.imp_progress_unpack_rootfs,
+                Containers.humanSize(archive.length())));
         final ContainerRuntime.Progress sink = progress;
         int entries;
         try (InputStream in = new FileInputStream(archive)) {
@@ -91,7 +95,8 @@ public final class ImageImporter {
                 @Override
                 public void onProgress(int count, String path) {
                     if (count % 200 == 0) {
-                        report(sink, "解包 rootfs：" + count + " 项（" + path + "）");
+                        report(sink, ctx.getString(R.string.imp_progress_unpack_items,
+                                count, path));
                     }
                 }
             });
@@ -101,11 +106,11 @@ public final class ImageImporter {
         }
         if (entries == 0) {
             Containers.deleteRecursive(rootfs.getParentFile(), Containers.imagesDir(ctx));
-            throw new IOException("归档里没有可解出的文件（空的 tar？）");
+            throw new ResException(Text.of(R.string.imp_err_no_entries));
         }
 
         String note = finish(ctx, ref, rootfs, progress);
-        return new Result(ref, 1, "docker export（扁平 rootfs）", note);
+        return new Result(ref, 1, ctx.getString(R.string.imp_fmt_export), note);
     }
 
     /* -------------------- 层叠镜像（docker save / OCI） -------------------- */
@@ -116,7 +121,8 @@ public final class ImageImporter {
         File temp = new File(ctx.getCacheDir(), "import-" + System.nanoTime());
         Fs.ensureDir(temp);
         try {
-            report(progress, "解包镜像归档（" + Containers.humanSize(archive.length()) + "）…");
+            report(progress, ctx.getString(R.string.imp_progress_unpack_image,
+                    Containers.humanSize(archive.length())));
             try (InputStream in = new FileInputStream(archive)) {
                 TarGzExtractor.extract(in, temp, null);
             }
@@ -129,7 +135,7 @@ public final class ImageImporter {
                 JSONObject first = firstManifestObject(manifest);
                 JSONArray arr = first.optJSONArray("Layers");
                 if (arr == null) {
-                    throw new IOException("manifest.json 里没有 Layers 字段，归档可能不完整");
+                    throw new ResException(Text.of(R.string.imp_err_no_layers_field));
                 }
                 for (int i = 0; i < arr.length(); i++) {
                     layers.add(resolveInside(temp, arr.optString(i)));
@@ -142,7 +148,7 @@ public final class ImageImporter {
                 ref = pickRef(ctx, refHint, ociRefName(temp));
             }
             if (layers.isEmpty()) {
-                throw new IOException("归档里没有任何镜像层");
+                throw new ResException(Text.of(R.string.imp_err_no_layers));
             }
 
             File rootfs = prepareTarget(ctx, ref);
@@ -150,17 +156,21 @@ public final class ImageImporter {
                 for (int i = 0; i < layers.size(); i++) {
                     File layer = layers.get(i);
                     if (!layer.isFile()) {
-                        throw new IOException("缺少层文件：" + layer.getName());
+                        throw new ResException(Text.of(R.string.imp_err_layer_missing,
+                                layer.getName()));
                     }
-                    final String label = "层 " + (i + 1) + "/" + layers.size();
-                    report(progress, "叠加 " + label + "（" + Containers.humanSize(layer.length()) + "）…");
+                    final String label = ctx.getString(R.string.imp_layer_label,
+                            i + 1, layers.size());
+                    report(progress, ctx.getString(R.string.imp_progress_apply_layer, label,
+                            Containers.humanSize(layer.length())));
                     final ContainerRuntime.Progress sink = progress;
                     try (InputStream in = new FileInputStream(layer)) {
                         TarGzExtractor.extractLayer(in, rootfs, new TarGzExtractor.Progress() {
                             @Override
                             public void onProgress(int count, String path) {
                                 if (count % 300 == 0) {
-                                    report(sink, label + "：" + count + " 项");
+                                    report(sink, ctx.getString(R.string.imp_progress_layer_items,
+                                            label, count));
                                 }
                             }
                         });
@@ -175,7 +185,8 @@ public final class ImageImporter {
             // 启动字段要在镜像注册之后写：imageDir 那时才稳定
             Containers.saveImageConfig(ctx, ref, imgCfg);
             return new Result(ref, layers.size(),
-                    dockerSave ? "docker save（manifest.json 层叠）" : "OCI 布局（containerd/podman）", note);
+                    ctx.getString(dockerSave
+                            ? R.string.imp_fmt_save : R.string.imp_fmt_oci), note);
         } finally {
             Containers.deleteRecursive(temp, ctx.getCacheDir());
         }
@@ -185,20 +196,20 @@ public final class ImageImporter {
 
     private static JSONObject firstManifestObject(File manifest) throws IOException {
         if (!manifest.isFile()) {
-            throw new IOException("缺少 manifest.json");
+            throw new ResException(Text.of(R.string.imp_err_no_manifest));
         }
         String text = new String(Files.readAllBytes(manifest.toPath()), "UTF-8").trim();
         try {
             if (text.startsWith("[")) {
                 JSONArray arr = new JSONArray(text);
                 if (arr.length() == 0) {
-                    throw new IOException("manifest.json 是空数组");
+                    throw new ResException(Text.of(R.string.imp_err_manifest_empty));
                 }
                 return arr.getJSONObject(0);
             }
             return new JSONObject(text);
         } catch (org.json.JSONException e) {
-            throw new IOException("manifest.json 解析失败：" + e.getMessage());
+            throw new ResException(Text.of(R.string.imp_err_manifest_parse, e.getMessage()));
         }
     }
 
@@ -219,14 +230,14 @@ public final class ImageImporter {
     private static List<File> ociLayers(File temp) throws IOException {
         File index = new File(temp, "index.json");
         if (!index.isFile()) {
-            throw new IOException("OCI 布局缺少 index.json");
+            throw new ResException(Text.of(R.string.imp_err_no_index));
         }
         List<File> out = new ArrayList<>();
         try {
             JSONObject root = new JSONObject(new String(Files.readAllBytes(index.toPath()), "UTF-8"));
             JSONArray manifests = root.optJSONArray("manifests");
             if (manifests == null || manifests.length() == 0) {
-                throw new IOException("index.json 里没有 manifests");
+                throw new ResException(Text.of(R.string.imp_err_index_no_manifests));
             }
             JSONObject desc = manifests.getJSONObject(0);
             File manifestBlob = blobFile(temp, desc.optString("digest"));
@@ -234,13 +245,13 @@ public final class ImageImporter {
                     new String(Files.readAllBytes(manifestBlob.toPath()), "UTF-8"));
             JSONArray layers = manifest.optJSONArray("layers");
             if (layers == null) {
-                throw new IOException("OCI manifest 里没有 layers");
+                throw new ResException(Text.of(R.string.imp_err_oci_no_layers));
             }
             for (int i = 0; i < layers.length(); i++) {
                 out.add(blobFile(temp, layers.getJSONObject(i).optString("digest")));
             }
         } catch (org.json.JSONException e) {
-            throw new IOException("OCI 布局解析失败：" + e.getMessage());
+            throw new ResException(Text.of(R.string.imp_err_oci_parse, e.getMessage()));
         }
         return out;
     }
@@ -269,7 +280,7 @@ public final class ImageImporter {
 
     private static File blobFile(File temp, String digest) throws IOException {
         if (digest == null || digest.isEmpty()) {
-            throw new IOException("manifest 里有条目缺少 digest");
+            throw new ResException(Text.of(R.string.imp_err_no_digest));
         }
         String hex = digest.startsWith("sha256:") ? digest.substring(7) : digest;
         return resolveInside(temp, "blobs/sha256/" + hex);
@@ -281,7 +292,7 @@ public final class ImageImporter {
         String root = temp.getCanonicalPath();
         String path = f.getCanonicalPath();
         if (!path.equals(root) && !path.startsWith(root + File.separator)) {
-            throw new IOException("归档里有非法路径：" + relative);
+            throw new ResException(Text.of(R.string.imp_err_bad_path, relative));
         }
         return f;
     }
@@ -343,12 +354,12 @@ public final class ImageImporter {
         File rootfs = Containers.imageRootfs(ctx, ref);
         int st = Containers.imageState(ctx, ref);
         if (st == Containers.IMG_REGISTERED) {
-            throw new IOException("镜像已存在：" + ref + "（先 docker rmi " + ref + " 再导入）");
+            throw new ResException(Text.of(R.string.imp_err_exists, ref, ref));
         }
         if (st == Containers.IMG_ORPHAN) {
             // pull 中断的残留目录：清掉再导入，口径与 pull / rmi 一致
             if (!Containers.clearOrphanImage(ctx, ref)) {
-                throw new IOException("残留目录删不掉（被占用？），重试后再导入");
+                throw new ResException(Text.of(R.string.imp_err_stale_dir));
             }
         }
         Fs.ensureDir(rootfs);
@@ -361,16 +372,16 @@ public final class ImageImporter {
         if (!new File(rootfs, "bin").isDirectory() && !new File(rootfs, "usr").isDirectory()
                 && !new File(rootfs, "etc").isDirectory()) {
             Containers.deleteRecursive(rootfs.getParentFile(), Containers.imagesDir(ctx));
-            throw new IOException("归档里没有根文件系统结构（找不到 bin/ usr/ etc/）");
+            throw new ResException(Text.of(R.string.imp_err_no_rootfs));
         }
 
-        report(progress, "整理镜像…");
+        report(progress, ctx.getString(R.string.imp_progress_finish));
         Containers.finalizeImage(ctx, ref, rootfs, progress);
 
         String arch = detectArch(rootfs);
         String device = ContainerBootstrap.abi();
         if (arch == null) {
-            return "未能识别镜像架构（可能没有 ELF 可执行文件），请确认与设备一致：" + device;
+            return ctx.getString(R.string.imp_note_arch_unknown, device);
         }
         String want = "arm64-v8a".equals(device) ? "aarch64"
                 : ("armeabi-v7a".equals(device) ? "arm" : "x86-64");
@@ -378,7 +389,7 @@ public final class ImageImporter {
         if (ok) {
             return null;
         }
-        return "注意：镜像架构为 " + arch + "，本机为 " + device + "，容器大概率起不来";
+        return ctx.getString(R.string.imp_note_arch_mismatch, arch, device);
     }
 
     /** 读 /bin/sh 等常见入口的 ELF 头，判断镜像架构；读不出来返回 null。 */
@@ -462,7 +473,7 @@ public final class ImageImporter {
         // ref 来自外部 tar 的 manifest.json / OCI 注解，是不可信输入：它既会变成
         // 镜像目录名，也会被 Docker 后端拼进 su -c。字符集不合法直接拒绝导入。
         if (!Containers.validImageRef(ref)) {
-            throw new IOException("镜像名含非法字符，拒绝导入：" + ref);
+            throw new ResException(Text.of(R.string.imp_err_bad_ref, ref));
         }
         return ref;
     }

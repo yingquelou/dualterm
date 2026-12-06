@@ -67,8 +67,10 @@ public class CfgTest {
         // 默认形态序列化后还能还原成默认
         ok("默认往返仍是默认", StartConfig.parse(StartConfig.DEFAULT.serialize()).isDefault());
 
-        eq("摘要含命令", "自定义命令 · ls -l @ /tmp",
-                new StartConfig(StartConfig.MODE_CUSTOM, "/tmp", "ls -l", null).describe());
+        eq("模式名映射", dev.dualterm.R.string.startcfg_custom,
+                StartConfig.modeNameRes(StartConfig.MODE_CUSTOM));
+        eq("镜像模式名映射", dev.dualterm.R.string.startcfg_image_name,
+                StartConfig.modeNameRes(StartConfig.MODE_IMAGE));
     }
 
     static void testEnvValidation() {
@@ -399,10 +401,9 @@ public class CfgTest {
         eq("往返条数", 3, back.size());
         eq("往返范围", PendingRestart.scopeOf("web"), back.get(1).scope);
         eq("往返标签", "启动配置", back.get(1).label);
-        eq("容器条目的显示", "web · 启动配置", back.get(1).describe());
-        eq("全局条目的显示", "所有容器 · 绑定目录（全局）",
-                back.get(0).describe());
-        eq("本地条目的显示", "本地 Shell · Root Shell", back.get(2).describe());
+        eq("容器条目的对象名", "web", back.get(1).target());
+        eq("全局条目的对象名为空", "", back.get(0).target());
+        eq("本地条目的对象名为空", "", back.get(2).target());
 
         ok("有的能现在应用", PendingRestart.appliesNow(back.get(0), true, "web"));
         ok("只影响 web", back.get(1).touches("web"));

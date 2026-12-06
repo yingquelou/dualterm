@@ -1,5 +1,7 @@
 import dev.dualterm.container.ContainerBootstrap;
+import dev.dualterm.R;
 import dev.dualterm.container.RegistryPuller;
+import dev.dualterm.util.Text;
 
 import java.io.IOException;
 
@@ -166,12 +168,15 @@ public class RegistryTest {
         check("problem: arm64 缺 arch 放行",
                 RegistryPuller.platformProblem(a64, "linux", "", "") == null);
 
-        // linuxdeepin/deepin 这一档：只有 amd64，手机上必须报清楚
-        String p = RegistryPuller.platformProblem(a64, "linux", "amd64", "");
+        // linuxdeepin/deepin 这一档：只有 amd64，手机上必须报清楚。
+        // 文案在 res 里（多语言门禁保证三语齐全），这里验的是「参数填对了没有」
+        Text p = RegistryPuller.platformProblem(a64, "linux", "amd64", "");
         check("problem: arm64 vs amd64 拦下", p != null);
-        check("problem: 说明里有镜像架构", p != null && p.contains("linux/amd64"));
-        check("problem: 说明里有本机架构", p != null && p.contains("arm64-v8a"));
-        check("problem: 说明里有需要的平台", p != null && p.contains("linux/arm64"));
+        check("problem: 用的是「平台不符」那条文案",
+                p != null && p.res == R.string.pull_platform_mismatch);
+        check("problem: 说明里有镜像架构", p != null && "linux/amd64".equals(p.args[0]));
+        check("problem: 说明里有本机架构", p != null && "arm64-v8a".equals(p.args[1]));
+        check("problem: 说明里有需要的平台", p != null && "linux/arm64".equals(p.args[2]));
 
         // windows 镜像同样拦住
         check("problem: windows 镜像拦下",
@@ -195,14 +200,15 @@ public class RegistryTest {
         check("layer: oci 未压缩 tar → 1", RegistryPuller.layerKind(
                 "application/vnd.oci.image.layer.v1.tar") == 1);
 
-        String zstd = RegistryPuller.rejectReason("application/vnd.oci.image.layer.v1.tar+zstd");
+        Text zstd = RegistryPuller.rejectReason("application/vnd.oci.image.layer.v1.tar+zstd");
         check("layer: oci zstd 拒", RegistryPuller.layerKind(
                 "application/vnd.oci.image.layer.v1.tar+zstd") == -1);
-        check("layer: zstd 文案指路导入", zstd != null && zstd.contains("docker save"));
+        check("layer: zstd 用的是指路导入那条文案",
+                zstd != null && zstd.res == R.string.pull_reject_zstd);
 
-        String nd = RegistryPuller.rejectReason(
+        Text nd = RegistryPuller.rejectReason(
                 "application/vnd.oci.image.layer.nondistributable.v1.tar+gzip");
-        check("layer: nondistributable 拒", nd != null && nd.contains("不可分发"));
+        check("layer: nondistributable 拒", nd != null && nd.res == R.string.pull_reject_nondistributable);
         check("layer: foreign 拒", RegistryPuller.rejectReason(
                 "application/vnd.docker.image.rootfs.foreign.diff.tar.gzip") != null);
 

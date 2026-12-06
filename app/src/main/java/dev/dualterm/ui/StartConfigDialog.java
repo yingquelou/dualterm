@@ -15,6 +15,7 @@ import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import dev.dualterm.R;
 import dev.dualterm.container.Containers;
 import dev.dualterm.container.ImageConfig;
 import dev.dualterm.container.StartConfig;
@@ -48,9 +49,7 @@ public final class StartConfigDialog {
         box.setPadding(pad, pad / 2, pad, 0);
 
         TextView intro = new TextView(ctx);
-        intro.setText("进入容器时执行什么。保存后登记为「待应用」，"
-                + "状态行会显示条数；正在跑的容器不被强制重启，"
-                + "在菜单 → 会话 → 应用变更并重启 里一次性生效。");
+        intro.setText(R.string.startcfg_intro);
         intro.setTextSize(12);
         intro.setTextColor(0xFF9AA0AE);
         box.addView(intro);
@@ -60,16 +59,18 @@ public final class StartConfigDialog {
         group.setPadding(0, (int) (6 * density), 0, 0);
 
         final RadioButton shell = new RadioButton(ctx);
-        shell.setText("登录 shell（默认）");
+        shell.setText(R.string.startcfg_shell);
         shell.setId(View.generateViewId());
 
         final RadioButton image = new RadioButton(ctx);
-        image.setText("按镜像启动" + (img.hasCommand() ? "：" + img.describe() : "（镜像未声明）"));
+        image.setText(ctx.getString(R.string.startcfg_image,
+                img.hasCommand() ? img.describe(ctx.getResources())
+                        : ctx.getString(R.string.startcfg_image_none)));
         image.setId(View.generateViewId());
         image.setEnabled(img.hasCommand());
 
         final RadioButton custom = new RadioButton(ctx);
-        custom.setText("自定义命令");
+        custom.setText(R.string.startcfg_custom);
         custom.setId(View.generateViewId());
 
         group.addView(shell);
@@ -80,18 +81,19 @@ public final class StartConfigDialog {
         box.addView(group);
 
         /* ---------- 自定义命令 ---------- */
-        final EditText cmd = field(box, ctx, "自定义命令", "cd /root/app && ./run.sh",
+        final EditText cmd = field(box, ctx, ctx.getString(R.string.startcfg_custom),
+                "cd /root/app && ./run.sh",
                 cur.cmd, false);
         cmd.setEnabled(cur.mode == StartConfig.MODE_CUSTOM);
         cmd.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
 
         /* ---------- 工作目录 ---------- */
-        final EditText workdir = field(box, ctx, "工作目录",
+        final EditText workdir = field(box, ctx, ctx.getString(R.string.startcfg_workdir),
                 img.workdir.isEmpty() ? "/root" : img.workdir, cur.workdir, false);
         workdir.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
 
         /* ---------- 环境变量 ---------- */
-        final EditText env = field(box, ctx, "环境变量（每行一条 KEY=VALUE）",
+        final EditText env = field(box, ctx, ctx.getString(R.string.startcfg_env),
                 "LANG=C.UTF-8\nHOME=/root", joinLines(cur.env), true);
         env.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -107,22 +109,22 @@ public final class StartConfigDialog {
         scroll.addView(box);
 
         final AlertDialog dialog = new AlertDialog.Builder(ctx)
-                .setTitle("启动配置 · " + item.name)
+                .setTitle(ctx.getString(R.string.startcfg_title, item.name))
                 .setView(scroll)
-                .setNegativeButton("取消", null)
-                .setNeutralButton("恢复默认", new DialogInterface.OnClickListener() {
+                .setNegativeButton(R.string.button_cancel, null)
+                .setNeutralButton(R.string.startcfg_reset, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
                         Containers.setStartConfig(ctx, item.name, StartConfig.DEFAULT);
                         // 只落盘 + 通知调用方；登记「待生效」是调用方的事——
                         // 它还要顺手刷新属性页那一行和状态行，不该由对话框越界去做
-                        toast(activity, "已恢复默认（登录 shell），登记为待应用");
+                        toast(activity, ctx.getString(R.string.startcfg_reset_toast));
                         if (onSaved != null) {
                             onSaved.run();
                         }
                     }
                 })
-                .setPositiveButton("保存", null)   // 下面接管，校验不过不关窗
+                .setPositiveButton(R.string.startcfg_save, null)   // 下面接管，校验不过不关窗
                 .create();
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
             @Override
@@ -138,24 +140,24 @@ public final class StartConfigDialog {
                                 : StartConfig.MODE_SHELL;
                         String cmdText = cmd.getText().toString().trim();
                         if (mode == StartConfig.MODE_CUSTOM && cmdText.isEmpty()) {
-                            toast(activity, "自定义命令不能为空");
+                            toast(activity, ctx.getString(R.string.startcfg_need_cmd));
                             return;
                         }
                         String wd = workdir.getText().toString().trim();
                         if (!wd.isEmpty() && !wd.startsWith("/")) {
-                            toast(activity, "工作目录要以 / 开头");
+                            toast(activity, ctx.getString(R.string.startcfg_need_abs));
                             return;
                         }
                         String envText = env.getText().toString();
-                        String bad = StartConfig.validateEnv(envText);
+                        StartConfig.EnvError bad = StartConfig.validateEnv(envText);
                         if (bad != null) {
-                            toast(activity, bad);
+                            toast(activity, ctx.getString(bad.messageRes, bad.args));
                             return;
                         }
                         StartConfig cfg = new StartConfig(mode, wd, cmdText,
                                 StartConfig.parseEnvBlock(envText));
                         Containers.setStartConfig(ctx, item.name, cfg);
-                        toast(activity, "已保存：" + cfg.describe() + "，登记为待应用");
+                        toast(activity, ctx.getString(R.string.startcfg_saved, cfg.describe(ctx.getResources())));
                         if (onSaved != null) {
                             onSaved.run();
                         }

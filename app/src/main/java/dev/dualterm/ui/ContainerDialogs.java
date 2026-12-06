@@ -97,7 +97,7 @@ public final class ContainerDialogs {
          * 容器掐掉重开。改一个挂载不该付整条会话的代价，何况用户可能正在里面跑东西。
          * 现在只登记，由菜单里那一条统一应用。
          */
-        void markPending(String scope, String label);
+        void markPending(String scope, int labelRes);
 
         void openConsole();
     }
@@ -157,32 +157,30 @@ public final class ContainerDialogs {
         final List<String[]> own = Volumes.list(ctx, container);
         final List<String[]> globals = scoped ? Volumes.list(ctx) : new java.util.ArrayList<String[]>();
         AlertDialog.Builder builder = new AlertDialog.Builder(ctx);
-        builder.setTitle(scoped ? "绑定目录 · " + container : "容器绑定目录");
+        builder.setTitle(scoped
+                ? ctx.getString(R.string.vol_title_scoped, container)
+                : ctx.getString(R.string.vol_title_global));
 
         if (own.isEmpty() && globals.isEmpty()) {
             builder.setMessage(scoped
-                    ? "这个容器还没有专属绑定。\n\n"
-                    + "专属绑定只在 " + container + " 启动时生效，不影响其它容器。\n"
-                    + "全局绑定在菜单 → 容器 → 绑定目录里管理。"
-                    : "还没有绑定。\n\n"
-                    + "绑定后，容器内的路径直接指向宿主真实目录——写进容器的文件就在手机上，"
-                    + "不是复制一份。\n\n"
-                    + "常用：宿主 /sdcard/Download → 容器 /mnt/download");
+                    ? ctx.getString(R.string.vol_empty_scoped, container)
+                    : ctx.getString(R.string.vol_empty_global));
         } else {
             final List<String> labels = new java.util.ArrayList<>();
             for (int i = 0; i < own.size(); i++) {
-                String st = Volumes.state(own.get(i));
+                int st = Volumes.state(own.get(i));
                 // 正常行不加 ✓ 前缀：没有 ⚠ 就是正常，「每条都挂得上」不该逐条播报。
                 // ⚠ 保留——它是这条绑定真的会失败（路径不存在 / 不是目录 / 读不到），
                 // 属于内容而非装饰。
-                labels.add((st == null ? "" : "⚠ " + st + " · ")
+                labels.add((st == 0 ? "" : "⚠ " + ctx.getString(st) + " · ")
                         + Volumes.label(own.get(i))
-                        + (scoped ? "   · 本容器" : ""));
+                        + (scoped ? ctx.getString(R.string.vol_tag_own) : ""));
             }
             for (int i = 0; i < globals.size(); i++) {
-                String st = Volumes.state(globals.get(i));
-                labels.add((st == null ? "" : "⚠ " + st + " · ")
-                        + Volumes.label(globals.get(i)) + "   · 全局（只读）");
+                int st = Volumes.state(globals.get(i));
+                labels.add((st == 0 ? "" : "⚠ " + ctx.getString(st) + " · ")
+                        + Volumes.label(globals.get(i))
+                        + ctx.getString(R.string.vol_tag_global));
             }
             builder.setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
                 @Override
@@ -190,13 +188,15 @@ public final class ContainerDialogs {
                     if (which < own.size()) {
                         confirmRemoveVolume(container, own, which, onChanged);
                     } else {
-                        host.toast("全局绑定在菜单 → 容器 → 绑定目录里改");
+                        host.toast(ctx.getString(R.string.vol_global_readonly));
                     }
                 }
             });
         }
 
-        builder.setPositiveButton(scoped ? "添加专属绑定" : "添加绑定",
+        builder.setPositiveButton(scoped
+                        ? ctx.getString(R.string.vol_add_scoped)
+                        : ctx.getString(R.string.vol_add_global),
                 new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
@@ -204,21 +204,23 @@ public final class ContainerDialogs {
                     }
                 });
         if (!own.isEmpty()) {
-            builder.setNeutralButton(scoped ? "清除专属" : "全部清除",
+            builder.setNeutralButton(scoped
+                            ? ctx.getString(R.string.vol_clear_scoped)
+                            : ctx.getString(R.string.vol_clear_global),
                     new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface dialog, int which) {
                             Volumes.clear(host.context(), container);
                             markVolumesPending(container);
-                            host.toast(scoped ? "已清除该容器的专属绑定，登记为待应用"
-                                    : "已清除全部绑定，登记为待应用");
+                            host.toast(ctx.getString(scoped
+                                    ? R.string.vol_cleared_scoped : R.string.vol_cleared_all));
                             if (onChanged != null) {
                                 onChanged.run();
                             }
                         }
                     });
         }
-        builder.setNegativeButton("关闭", null);
+        builder.setNegativeButton(R.string.dlg_close, null);
         android.app.AlertDialog dialog = builder.show();
         if (onChanged != null) {
             // 再挂一次 dismiss：增删已经就地刷新过了，这里兜「对话框关掉时状态有变」的情况
@@ -234,24 +236,25 @@ public final class ContainerDialogs {
     /** 绑定改动一律「记录待生效」，不再自动重启容器。 */
     private void markVolumesPending(String container) {
         if (container == null || container.isEmpty()) {
-            host.markPending(dev.dualterm.util.PendingRestart.SCOPE_ALL, "绑定目录（全局）");
+            host.markPending(dev.dualterm.util.PendingRestart.SCOPE_ALL, R.string.pending_volumes_all);
         } else {
-            host.markPending(dev.dualterm.util.PendingRestart.scopeOf(container), "绑定目录");
+            host.markPending(dev.dualterm.util.PendingRestart.scopeOf(container), R.string.pending_volumes);
         }
     }
 
     private void confirmRemoveVolume(final String container, final List<String[]> items,
                                      final int index, final Runnable onChanged) {
         new AlertDialog.Builder(host.context())
-                .setTitle("删除绑定")
-                .setMessage(Volumes.label(items.get(index)) + "\n\n只删除配置，不会动宿主目录里的文件。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                .setTitle(R.string.vol_remove_title)
+                .setMessage(host.context().getString(R.string.vol_remove_body,
+                        Volumes.label(items.get(index))))
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.dlg_delete, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         Volumes.removeAt(host.context(), container, index);
                         markVolumesPending(container);
-                        host.toast("已删除，登记为待应用");
+                        host.toast(host.context().getString(R.string.vol_removed));
                         if (onChanged != null) {
                             onChanged.run();
                         }
@@ -271,7 +274,7 @@ public final class ContainerDialogs {
         box.setPadding(pad, pad / 2, pad, 0);
 
         TextView hostLabel = new TextView(ctx);
-        hostLabel.setText("宿主路径（手机上的真实目录）");
+        hostLabel.setText(R.string.vol_host_label);
         hostLabel.setTextSize(12);
         hostLabel.setTextColor(0xFF9AA0AE);
 
@@ -281,7 +284,7 @@ public final class ContainerDialogs {
         hostInput.setSingleLine(true);
 
         TextView guestLabel = new TextView(ctx);
-        guestLabel.setText("容器内路径（留空表示同名挂载）");
+        guestLabel.setText(R.string.vol_guest_label);
         guestLabel.setTextSize(12);
         guestLabel.setTextColor(0xFF9AA0AE);
         guestLabel.setPadding(0, (int) (10 * density), 0, 0);
@@ -298,48 +301,49 @@ public final class ContainerDialogs {
 
         if (scoped) {
             TextView note = new TextView(ctx);
-            note.setText("\n这条绑定只在 " + container + " 启动时挂载；"
-                    + "同路径的全局绑定会被它覆盖。");
+            note.setText(ctx.getString(R.string.vol_note_scoped, container));
             note.setTextSize(12);
             note.setTextColor(0xFF9AA0AE);
             box.addView(note);
         }
 
         new AlertDialog.Builder(ctx)
-                .setTitle(scoped ? "添加绑定 · " + container : "添加绑定目录")
+                .setTitle(scoped
+                        ? ctx.getString(R.string.vol_add_title_scoped, container)
+                        : ctx.getString(R.string.vol_add_title_global))
                 .setView(box)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("添加", new DialogInterface.OnClickListener() {
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.vol_add_confirm, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         String hostPath = hostInput.getText().toString().trim();
                         String guestPath = guest.getText().toString().trim();
                         if (hostPath.isEmpty()) {
-                            host.toast("宿主路径不能为空");
+                            host.toast(ctx.getString(R.string.vol_err_host_empty));
                             return;
                         }
                         File hostFile = new File(hostPath);
                         if (!hostFile.exists()) {
-                            host.toast("宿主路径不存在：" + hostPath);
+                            host.toast(ctx.getString(R.string.vol_err_host_missing, hostPath));
                             return;
                         }
                         if (!hostFile.isDirectory()) {
-                            host.toast("宿主路径不是目录：" + hostPath);
+                            host.toast(ctx.getString(R.string.vol_err_host_not_dir, hostPath));
                             return;
                         }
                         if (!guestPath.isEmpty() && !guestPath.startsWith("/")) {
-                            host.toast("容器内路径要以 / 开头");
+                            host.toast(ctx.getString(R.string.vol_err_guest_abs));
                             return;
                         }
                         if ((hostPath.startsWith("/sdcard") || hostPath.startsWith("/storage"))
                                 && !host.allFilesAccess()) {
-                            host.toast("提示：未授予「所有文件访问」，容器里可能看到空目录（菜单 → 存储权限）");
+                            host.toast(ctx.getString(R.string.vol_hint_no_all_files));
                         } else if (!hostFile.canRead()) {
-                            host.toast("提示：应用无权读取该目录，容器里会报 Permission denied");
+                            host.toast(ctx.getString(R.string.vol_hint_unreadable));
                         }
                         Volumes.add(host.context(), container, hostPath, guestPath);
                         markVolumesPending(container);
-                        host.toast("已添加，登记为待应用（状态行会显示条数）");
+                        host.toast(ctx.getString(R.string.vol_added));
                         if (onChanged != null) {
                             onChanged.run();
                         }
@@ -438,7 +442,7 @@ public final class ContainerDialogs {
                         if (current != null && current.isRunning()) {
                             // 只掐这个容器的 tab，别的容器会话不受影响
                             host.stopContainerTabs(it.name);
-                            host.updateStatus("已停止 " + it.name);
+                            host.updateStatus(host.context().getString(R.string.dlg_stopped, it.name));
                         }
                         sheet.reloadIfShowing();
                     }
@@ -454,8 +458,8 @@ public final class ContainerDialogs {
                     }
 
                     @Override
-                    public void markPending(String scope, String label) {
-                        host.markPending(scope, label);
+                    public void markPending(String scope, int labelRes) {
+                        host.markPending(scope, labelRes);
                     }
 
                     @Override
@@ -494,7 +498,7 @@ public final class ContainerDialogs {
             }
 
             @Override
-            public void markPending(String scope, String label) {
+            public void markPending(String scope, int labelRes) {
             }
 
             @Override
@@ -515,23 +519,22 @@ public final class ContainerDialogs {
 
     private void confirmRemoveContainer(final Containers.Item item) {
         new AlertDialog.Builder(host.context())
-                .setTitle("删除容器 " + item.name)
-                .setMessage("会删除这个容器的 rootfs（容器里装的软件、写的文件全部消失）。"
-                        + "\n\n镜像和宿主绑定目录不受影响。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                .setTitle(host.context().getString(R.string.dlg_del_container_title, item.name))
+                .setMessage(R.string.dlg_del_container_body)
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.dlg_delete, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         // 不管是不是活动容器都先停它的 tab，否则 rootfs 目录被 proot 占着删不掉
                         host.stopContainerTabs(item.name);
                         if (!Containers.remove(host.context(), item.name)) {
-                            host.toast("删除失败：" + item.name + " 的目录还在被占用");
+                            host.toast(host.context().getString(R.string.dlg_del_failed, item.name));
                             return;
                         }
-                        host.toast("已删除 " + item.name);
+                        host.toast(host.context().getString(R.string.dlg_deleted, item.name));
                         // 活动容器落位（落到剩余第一个 / 空册）由 Containers.remove 统一处理
                         host.updateStatus(Containers.items(host.context()).isEmpty()
-                                ? "已删除最后一个容器" : null);
+                                ? host.context().getString(R.string.dlg_deleted_last) : null);
                         if (sheet != null) {
                             sheet.reloadIfShowing();
                         }
@@ -653,7 +656,7 @@ public final class ContainerDialogs {
         final Context ctx = host.context();
         final List<Containers.Image> images = Containers.images(ctx);
         if (images.isEmpty()) {
-            host.toast("还没有镜像，先拉取一个");
+            host.toast(host.context().getString(R.string.dlg_no_images));
             return;
         }
         if (images.size() == 1) {
@@ -666,14 +669,14 @@ public final class ContainerDialogs {
             names[i] = images.get(i).name + "   " + (sz < 0 ? "…" : Containers.humanSize(sz));
         }
         new AlertDialog.Builder(ctx)
-                .setTitle("选择镜像")
+                .setTitle(R.string.dlg_pick_image)
                 .setItems(names, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         askContainerName(images.get(which));
                     }
                 })
-                .setNegativeButton("取消", null)
+                .setNegativeButton(R.string.button_cancel, null)
                 .show();
     }
 
@@ -681,18 +684,18 @@ public final class ContainerDialogs {
         final Context ctx = host.context();
         final EditText input = new EditText(ctx);
         input.setSingleLine(true);
-        input.setHint("容器名，如 web");
+        input.setHint(R.string.dlg_name_hint);
         input.setText(Containers.suggestName(ctx));
         long sz = Containers.cachedImageSize(ctx, image.name);
         String message = sz < 0
-                ? "会复制一份可写 rootfs，与镜像互不影响。"
-                : "会复制一份可写 rootfs（" + Containers.humanSize(sz) + "），与镜像互不影响。";
+                ? ctx.getString(R.string.dlg_new_msg_plain)
+                : ctx.getString(R.string.dlg_new_msg_size, Containers.humanSize(sz));
         new AlertDialog.Builder(ctx)
-                .setTitle("从 " + image.name + " 新建容器")
+                .setTitle(ctx.getString(R.string.dlg_new_title, image.name))
                 .setMessage(message)
                 .setView(input)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("创建", new DialogInterface.OnClickListener() {
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.dlg_create, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         createContainerAsync(input.getText().toString().trim(), image.name);
@@ -702,7 +705,7 @@ public final class ContainerDialogs {
     }
 
     private void createContainerAsync(final String name, final String image) {
-        host.showProgress("创建容器 " + name + " …");
+        host.showProgress(host.context().getString(R.string.dlg_creating, name));
         final Context app = host.appContext();
         host.background().execute(new Runnable() {
             @Override
@@ -727,7 +730,7 @@ public final class ContainerDialogs {
                         @Override
                         public void run() {
                             host.hideProgress();
-                            host.showError("创建容器失败", describe(e));
+                            host.showError(host.context().getString(R.string.dlg_create_failed), describe(e));
                         }
                     });
                 }
@@ -737,15 +740,15 @@ public final class ContainerDialogs {
 
     private void confirmRemoveImage(final Containers.Image image) {
         new AlertDialog.Builder(host.context())
-                .setTitle("删除镜像 " + image.name)
-                .setMessage("已存在的容器自带 rootfs 副本，不受影响。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                .setTitle(host.context().getString(R.string.dlg_del_image_title, image.name))
+                .setMessage(R.string.dlg_del_image_body)
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.dlg_delete, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         try {
                             Containers.removeImage(host.context(), image.name);
-                            host.toast("已删除镜像 " + image.name);
+                            host.toast(host.context().getString(R.string.dlg_image_deleted, image.name));
                         } catch (Exception e) {
                             host.toast(describe(e));
                         }
@@ -761,20 +764,16 @@ public final class ContainerDialogs {
         final Context ctx = host.context();
         final EditText input = new EditText(ctx);
         input.setSingleLine(true);
-        input.setHint("镜像名，如 debian:12 / alpine:3.21 / ghcr.io/owner/app:tag");
+        input.setHint(R.string.pull_name_hint);
         input.setText("alpine:3.21");
         String hub = Containers.hubMirror(ctx);
         new AlertDialog.Builder(ctx)
-                .setTitle("拉取镜像")
-                .setMessage("alpine 版本：从官方 CDN 或镜像源下载 minirootfs（约 3MB）。\n"
-                        + "其余：匿名拉取（几十 MB 起，层压缩仅支持 gzip）。\n"
-                        + "ghcr.io / quay.io 等公共 registry 直连，不走 Hub 镜像源；"
-                        + "私有仓库与自建（带端口）registry 不支持。\n"
-                        + "当前 Hub 源：" + (hub.isEmpty() ? "官方直连" : hub)
-                        + "（可在「镜像源设置」里换源）")
+                .setTitle(R.string.pull_title)
+                .setMessage(ctx.getString(R.string.pull_body,
+                        hub.isEmpty() ? ctx.getString(R.string.mirror_official) : hub))
                 .setView(input)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("拉取", new DialogInterface.OnClickListener() {
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.sheet_pull, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         pullImageAsync(input.getText().toString().trim());
@@ -792,13 +791,13 @@ public final class ContainerDialogs {
         box.setPadding(pad, pad / 2, pad, 0);
 
         TextView l1 = new TextView(ctx);
-        l1.setText("Docker Hub 镜像源（留空=官方直连）\n示例：docker.1ms.run");
+        l1.setText(R.string.mirror_l1);
         final EditText hub = new EditText(ctx);
         hub.setSingleLine(true);
         hub.setHint("https://docker.m.daocloud.io");
         hub.setText(Containers.hubMirror(ctx));
         TextView l2 = new TextView(ctx);
-        l2.setText("Alpine CDN 镜像源（留空=官方 dl-cdn）\n示例：mirrors.tuna.tsinghua.edu.cn/alpine");
+        l2.setText(R.string.mirror_l2);
         final EditText alpine = new EditText(ctx);
         alpine.setSingleLine(true);
         alpine.setHint("https://mirrors.tuna.tsinghua.edu.cn/alpine");
@@ -810,10 +809,10 @@ public final class ContainerDialogs {
         box.addView(alpine);
 
         new AlertDialog.Builder(ctx)
-                .setTitle("镜像源设置")
+                .setTitle(R.string.mirror_title)
                 .setView(box)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("保存", new DialogInterface.OnClickListener() {
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.startcfg_save, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         try {
@@ -821,10 +820,11 @@ public final class ContainerDialogs {
                                     hub.getText().toString().trim());
                             String a = Containers.setAlpineMirror(host.context(),
                                     alpine.getText().toString().trim());
-                            host.toast("镜像源已保存：Hub " + (h.isEmpty() ? "官方直连" : h)
-                                    + " / Alpine " + (a.isEmpty() ? "官方直连" : a));
+                            host.toast(ctx.getString(R.string.mirror_saved,
+                                    h.isEmpty() ? ctx.getString(R.string.mirror_official) : h,
+                                    a.isEmpty() ? ctx.getString(R.string.mirror_official) : a));
                         } catch (Exception e) {
-                            host.toast("保存失败：" + e.getMessage());
+                            host.toast(ctx.getString(R.string.mirror_failed, String.valueOf(e.getMessage())));
                         }
                     }
                 })
@@ -833,10 +833,10 @@ public final class ContainerDialogs {
 
     private void pullImageAsync(final String tag) {
         if (!pulling.add(tag)) {
-            host.toast("正在拉取 " + tag + " …");
+            host.toast(host.context().getString(R.string.pull_in_progress, tag));
             return;
         }
-        host.showProgress("拉取 " + tag + " …");
+        host.showProgress(host.context().getString(R.string.pull_progress, tag));
         final Context appContext = host.appContext();
         host.ioLong().execute(new Runnable() {
             @Override
@@ -859,7 +859,7 @@ public final class ContainerDialogs {
                         public void run() {
                             pulling.remove(tag);
                             host.hideProgress();
-                            host.toast("已拉取 " + pulled + "（点下面的镜像查看属性，或基于它新建容器）");
+                            host.toast(host.context().getString(R.string.pull_done, pulled));
                             // 面板正开着时要立刻多出一个镜像，否则页面停在「0 个」直到重开
                             if (sheet != null) {
                                 sheet.reloadIfShowing();
@@ -873,7 +873,7 @@ public final class ContainerDialogs {
                         public void run() {
                             pulling.remove(tag);
                             host.hideProgress();
-                            host.showError("拉取失败", describe(e));
+                            host.showError(host.context().getString(R.string.pull_failed), describe(e));
                         }
                     });
                 }
@@ -894,7 +894,7 @@ public final class ContainerDialogs {
         try {
             host.startForResult(intent, REQ_IMPORT_TAR);
         } catch (Exception e) {
-            host.toast("没有可用的文件选择器：" + describe(e));
+            host.toast(host.context().getString(R.string.imp_no_picker, describe(e)));
         }
     }
 
@@ -910,7 +910,7 @@ public final class ContainerDialogs {
         if (uri == null) {
             return true;
         }
-        host.showProgress("读取归档…");
+        host.showProgress(host.context().getString(R.string.imp_reading));
         host.ioLong().execute(new Runnable() {
             @Override
             public void run() {
@@ -930,7 +930,7 @@ public final class ContainerDialogs {
                         @Override
                         public void run() {
                             host.hideProgress();
-                            host.showError("读取文件失败", describe(e));
+                            host.showError(host.context().getString(R.string.imp_read_failed), describe(e));
                         }
                     });
                 }
@@ -959,7 +959,7 @@ public final class ContainerDialogs {
         try (InputStream in = host.context().getContentResolver().openInputStream(uri);
              OutputStream out = new java.io.FileOutputStream(dest)) {
             if (in == null) {
-                throw new IOException("无法打开该文件");
+                throw new IOException(host.context().getString(R.string.imp_cant_open));
             }
             byte[] buf = new byte[64 * 1024];
             int n;
@@ -975,21 +975,20 @@ public final class ContainerDialogs {
         final Context ctx = host.context();
         final EditText input = new EditText(ctx);
         input.setSingleLine(true);
-        input.setHint("留空则用归档里的名字，如 alpine:3.20");
+        input.setHint(R.string.imp_name_hint);
         new AlertDialog.Builder(ctx)
-                .setTitle("导入镜像")
-                .setMessage(archive.getName() + "（" + Containers.humanSize(archive.length()) + "）\n\n"
-                        + "支持 docker export 的扁平 rootfs tar，也支持 docker save 的层叠 tar（含 .wh. 白化）。\n"
-                        + "导入的镜像架构需与设备一致：" + ContainerBootstrap.abi())
+                .setTitle(R.string.imp_title)
+                .setMessage(ctx.getString(R.string.imp_body, archive.getName(),
+                        Containers.humanSize(archive.length()), ContainerBootstrap.abi()))
                 .setView(input)
-                .setNegativeButton("取消", new DialogInterface.OnClickListener() {
+                .setNegativeButton(R.string.button_cancel, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         //noinspection ResultOfMethodCallIgnored
                         archive.delete();
                     }
                 })
-                .setPositiveButton("导入", new DialogInterface.OnClickListener() {
+                .setPositiveButton(R.string.sheet_import, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         importArchiveAsync(archive, input.getText().toString().trim());
@@ -999,7 +998,7 @@ public final class ContainerDialogs {
     }
 
     private void importArchiveAsync(final File archive, final String refHint) {
-        host.showProgress("导入镜像…");
+        host.showProgress(host.context().getString(R.string.imp_progress));
         final Context app = host.appContext();
         host.ioLong().execute(new Runnable() {
             @Override
@@ -1023,11 +1022,8 @@ public final class ContainerDialogs {
                             host.hideProgress();
                             //noinspection ResultOfMethodCallIgnored
                             archive.delete();
-                            String message = "已导入 " + result.ref + "\n"
-                                    + "格式：" + result.format + "\n"
-                                    + "层数：" + result.layers + "\n\n"
-                                    + "下一步：镜像页里点它 → 「基于它新建容器」；"
-                                    + "或控制台里 docker run --name c1 " + result.ref;
+                            String message = host.context().getString(R.string.imp_done_body,
+                                    result.ref, result.format, result.layers);
                             if (result.note != null) {
                                 message = result.note + "\n\n" + message;
                             }
@@ -1036,9 +1032,9 @@ public final class ContainerDialogs {
                             }
                             refreshImageSizesAsync();
                             new AlertDialog.Builder(host.context())
-                                    .setTitle("导入完成")
+                                    .setTitle(R.string.imp_done_title)
                                     .setMessage(message)
-                                    .setPositiveButton("好的", null)
+                                    .setPositiveButton(R.string.about_ok_done, null)
                                     .show();
                         }
                     });
@@ -1049,7 +1045,7 @@ public final class ContainerDialogs {
                             host.hideProgress();
                             //noinspection ResultOfMethodCallIgnored
                             archive.delete();
-                            host.showError("导入失败", describe(e));
+                            host.showError(host.context().getString(R.string.imp_failed), describe(e));
                         }
                     });
                 }
@@ -1057,11 +1053,8 @@ public final class ContainerDialogs {
         });
     }
 
-    private static String describe(Throwable t) {
-        if (t == null) {
-            return "未知错误";
-        }
-        String msg = t.getMessage();
-        return (msg == null || msg.isEmpty()) ? t.toString() : msg;
+    /** 与主界面同一个渲染入口（{@link dev.dualterm.util.ResException#describe}）。 */
+    private String describe(Throwable t) {
+        return dev.dualterm.util.ResException.describe(host.context(), t);
     }
 }

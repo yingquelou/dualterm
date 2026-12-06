@@ -18,8 +18,9 @@ import java.util.List;
  * 改完标记一项，状态行常驻「待应用 N」，菜单顶部出现「应用变更并重启（N 项）」。
  * 唯一的例外是删除 / 重建容器——那些操作本来就是要停掉它，不在此列。
  *
- * <p>纯数据：{@link #encode}/{@link #decode} 与 {@link Entry#describe()} 不带
- * Android 依赖，桌面回归可以直接测；Context 只出现在读写入口里。
+ * <p>纯数据：{@link #encode}/{@link #decode} 不带 Android 依赖，桌面回归可以直接测；
+ * Context 只出现在读写入口里。<b>这个类不拼任何给人看的文字</b>——label 存的是资源名，
+ * 渲染在 UI 层按当前语言做（见第 36 节：取串只有一条路）。
  */
 public final class PendingRestart {
 
@@ -46,18 +47,16 @@ public final class PendingRestart {
             this.label = label == null ? "" : label;
         }
 
-        /** 给人看的一行：<容器名> · <改了什么>；全局与本地各有一个前缀。 */
-        public String describe() {
-            if (SCOPE_LOCAL.equals(scope)) {
-                return "本地 Shell · " + label;
-            }
+        /** 范围里指向的对象名；本地与全局没有名字，返回空串。 */
+        public String target() {
+            // 全局范围写成 "container:*"，前缀相同但它是通配，没有对象名
             if (SCOPE_ALL.equals(scope)) {
-                return "所有容器 · " + label;
+                return "";
             }
             if (scope.startsWith("container:")) {
-                return scope.substring("container:".length()) + " · " + label;
+                return scope.substring("container:".length());
             }
-            return label;
+            return "";
         }
 
         /** 这条改动是否会影响该容器（含「所有容器」）。 */

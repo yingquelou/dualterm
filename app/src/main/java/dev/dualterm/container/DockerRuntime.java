@@ -6,6 +6,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
+import dev.dualterm.R;
 import dev.dualterm.term.LaunchSpec;
 import dev.dualterm.term.Shells;
 
@@ -29,34 +30,30 @@ public final class DockerRuntime extends ContainerRuntime {
 
     @Override
     public String displayName() {
-        return "Docker（需 root + dockerd）";
+        return ctx.getString(R.string.runtime_docker_full);
     }
 
     @Override
     public void prepare(Progress progress) throws Exception {
-        progress.onProgress("检查 root 权限…");
+        progress.onProgress(ctx.getString(R.string.rt_check_root));
         if (!Shells.isRootAvailable()) {
-            throw new IllegalStateException(
-                    "未检测到 su，无法使用 Docker 后端。\n请在菜单中选择「容器运行时 → PRoot」继续使用容器模式。");
+            throw new IllegalStateException(ctx.getString(R.string.rt_docker_no_su));
         }
         String id = Shells.execCapture(new String[]{"su", "-c", "id"});
         if (id == null || !id.contains("uid=0")) {
-            throw new IllegalStateException("su 未授予 root 权限（返回：" + id + "）");
+            throw new IllegalStateException(ctx.getString(R.string.rt_docker_su_denied, id));
         }
 
-        progress.onProgress("检查 dockerd / docker CLI…");
+        progress.onProgress(ctx.getString(R.string.rt_check_dockerd));
         String probe = Shells.execCapture(new String[]{"su", "-c", "command -v dockerd; command -v docker"});
         if (probe == null || probe.trim().isEmpty()) {
-            throw new IllegalStateException(
-                    "设备上没有 dockerd / docker CLI。\n"
-                            + "Docker 需要内核支持 namespace 与 cgroup，多数手机内核不支持；\n"
-                            + "请在菜单中切回 PRoot 后端。");
+            throw new IllegalStateException(ctx.getString(R.string.rt_docker_missing));
         }
 
-        progress.onProgress("启动 dockerd…");
+        progress.onProgress(ctx.getString(R.string.rt_starting_dockerd));
         // bootScript 里 dockerd 起不来的等待循环最长 15s，超时给宽一档
         Shells.execCapture(new String[]{"su", "-c", bootScript() + "; docker info | head -n 5"}, 30_000);
-        progress.onProgress("Docker 就绪");
+        progress.onProgress(ctx.getString(R.string.rt_docker_ready));
     }
 
     @Override
@@ -69,8 +66,8 @@ public final class DockerRuntime extends ContainerRuntime {
         // 下面这些值要拼进 su -c 的 root shell 字符串：容器名理论上在
         // Containers.create 已过白名单，镜像 ref 却来自外部 tar（不可信输入），
         // 绑定路径来自用户配置。全部先校验/引号包裹，注入链在源头和拼装两处都堵死。
-        Shells.checkSafeName("容器名", name);
-        Shells.checkSafeName("镜像名", image);
+        Shells.checkSafeName(R.string.shell_field_container, name);
+        Shells.checkSafeName(R.string.shell_field_image, image);
 
         StringBuilder script = new StringBuilder();
         script.append(bootScript())
@@ -88,7 +85,7 @@ public final class DockerRuntime extends ContainerRuntime {
             script.append(" -v ").append(Shells.shQuote(Volumes.dockerVolumeArg(vol)));
         }
         script.append(" ").append(Shells.shQuote(image)).append(" /bin/sh");
-        return new LaunchSpec("容器 · " + name + "（Docker）", new String[]{"su", "-c", script.toString()}, env(), "/",
+        return new LaunchSpec(ctx.getString(R.string.chip_container_docker, name), new String[]{"su", "-c", script.toString()}, env(), "/",
                 false, true);
     }
 

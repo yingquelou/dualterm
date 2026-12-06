@@ -170,7 +170,8 @@ public final class SessionPicker {
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER_HORIZONTAL);
         actions.setPadding(dp(8), dp(2), dp(8), dp(6));
-        actions.addView(iconButton(R.drawable.ic_new_local, "新建本地 Shell",
+        actions.addView(iconButton(R.drawable.ic_new_local,
+                activity.getString(R.string.picker_new_local),
                 new Runnable() {
                     @Override
                     public void run() {
@@ -184,7 +185,8 @@ public final class SessionPicker {
                         host.onNewContainer();
                     }
                 }));
-        actions.addView(iconButton(R.drawable.ic_layers, "容器与镜像",
+        actions.addView(iconButton(R.drawable.ic_layers,
+                activity.getString(R.string.picker_containers),
                 new Runnable() {
                     @Override
                     public void run() {
@@ -333,15 +335,16 @@ public final class SessionPicker {
     private String newContainerTip() {
         int count = host.containerCount();
         if (count <= 0) {
-            return "新建容器会话（还没有容器）";
+            return activity.getString(R.string.picker_new_container_none);
         }
         String name = host.activeContainer();
         if (count == 1) {
             return name == null || name.isEmpty()
-                    ? "新建容器会话" : "新建容器会话（" + name + "）";
+                    ? activity.getString(R.string.picker_new_container)
+                    : activity.getString(R.string.picker_new_container_named, name);
         }
         // 多个容器：点了要先选容器，提示别把活动容器写成唯一目标
-        return "新建容器会话（先选容器）";
+        return activity.getString(R.string.picker_new_container_pick);
     }
 
     private int borderless() {

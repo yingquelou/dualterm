@@ -449,29 +449,29 @@ public final class SoftKeyboard {
 
     private void confirmRestoreDefaults() {
         new AlertDialog.Builder(host.terminal().getContext())
-                .setTitle("恢复默认键集")
-                .setMessage("辅助键盘恢复出厂键集：删除过的默认键找回，添加的自定义键清空。")
-                .setPositiveButton("恢复", new DialogInterface.OnClickListener() {
+                .setTitle(R.string.kbd_restore_title)
+                .setMessage(R.string.kbd_restore_body)
+                .setPositiveButton(R.string.kbd_restore_confirm, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
                         restoreDefaults();
                     }
                 })
-                .setNegativeButton("取消", null)
+                .setNegativeButton(R.string.button_cancel, null)
                 .show();
     }
 
     private void confirmRemoveDefaultKey(final int keyIndex, final KeySpec key) {
         new AlertDialog.Builder(host.terminal().getContext())
-                .setTitle("删除「" + key.label + "」")
-                .setMessage("这是默认键集里的键，删除后可长按「＋」恢复默认键集找回。")
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                .setTitle(host.terminal().getContext().getString(R.string.kbd_remove_title, key.label))
+                .setMessage(R.string.kbd_remove_body)
+                .setPositiveButton(R.string.kbd_remove_confirm, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
                         removeKey(keyIndex);
                     }
                 })
-                .setNegativeButton("取消", null)
+                .setNegativeButton(R.string.button_cancel, null)
                 .show();
     }
 
@@ -500,7 +500,7 @@ public final class SoftKeyboard {
         box.setPadding(host.dp(20), host.dp(8), host.dp(20), 0);
 
         final EditText etLabel = new EditText(ctx);
-        etLabel.setHint("标签（可留空自动生成）");
+        etLabel.setHint(R.string.kbd_label_hint);
         etLabel.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         etLabel.setSingleLine(true);
@@ -521,7 +521,7 @@ public final class SoftKeyboard {
         }
 
         Button addStep = new Button(ctx);
-        addStep.setText("＋ 步骤");
+        addStep.setText(R.string.kbd_add_step);
         addStep.setTextSize(14);
         addStep.setAllCaps(false);
         addStep.setOnClickListener(new View.OnClickListener() {
@@ -537,10 +537,11 @@ public final class SoftKeyboard {
         scroll.addView(box);
 
         AlertDialog dlg = new AlertDialog.Builder(ctx)
-                .setTitle(existing == null ? "添加自定义键（步骤序列）" : "编辑自定义键（步骤序列）")
+                .setTitle(existing == null
+                        ? R.string.kbd_add_key : R.string.kbd_edit_key)
                 .setView(scroll)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("确定", null)
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.button_ok, null)
                 .create();
         dlg.setOnShowListener(new DialogInterface.OnShowListener() {
             @Override
@@ -577,7 +578,7 @@ public final class SoftKeyboard {
         // 会解析出与深色对话框同色的文字（收起态五选项隐形、只有 ^X 可见），
         // spinner_item.xml 写死颜色绕开；数据层文本一直是对的（uiautomator 实证）
         ArrayAdapter<String> adapter = new ArrayAdapter<String>(ctx,
-                R.layout.spinner_item, modeLabels());
+                R.layout.spinner_item, modeLabels(ctx));
         adapter.setDropDownViewResource(R.layout.spinner_item);
         final Spinner sp = new Spinner(ctx);
         sp.setAdapter(adapter);
@@ -609,7 +610,7 @@ public final class SoftKeyboard {
         LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(
                 host.dp(40), ViewGroup.LayoutParams.WRAP_CONTENT);
         more.setLayoutParams(moreLp);
-        more.setContentDescription("步骤操作");
+        more.setContentDescription(ctx.getString(R.string.kbd_step_ops));
         more.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -659,14 +660,14 @@ public final class SoftKeyboard {
         List<String> labels = new ArrayList<>();
         List<Runnable> ops = new ArrayList<>();
 
-        labels.add("在上方插入一步");
+        labels.add(ctx.getString(R.string.kbd_insert_above));
         ops.add(new Runnable() {
             @Override
             public void run() {
                 stepsBox.addView(makeStepRow(ctx, stepsBox, null), index);
             }
         });
-        labels.add("在下方插入一步");
+        labels.add(ctx.getString(R.string.kbd_insert_below));
         ops.add(new Runnable() {
             @Override
             public void run() {
@@ -674,7 +675,7 @@ public final class SoftKeyboard {
             }
         });
         if (index > 0) {
-            labels.add("上移");
+            labels.add(ctx.getString(R.string.kbd_move_up));
             ops.add(new Runnable() {
                 @Override
                 public void run() {
@@ -684,7 +685,7 @@ public final class SoftKeyboard {
             });
         }
         if (index < count - 1) {
-            labels.add("下移");
+            labels.add(ctx.getString(R.string.kbd_move_down));
             ops.add(new Runnable() {
                 @Override
                 public void run() {
@@ -694,7 +695,7 @@ public final class SoftKeyboard {
             });
         }
         if (count > 1) {
-            labels.add("删除本步");
+            labels.add(ctx.getString(R.string.kbd_delete_step));
             ops.add(new Runnable() {
                 @Override
                 public void run() {
@@ -704,7 +705,7 @@ public final class SoftKeyboard {
         }
 
         new AlertDialog.Builder(ctx)
-                .setTitle("第 " + (index + 1) + " 步")
+                .setTitle(ctx.getString(R.string.kbd_step_title, index + 1))
                 .setItems(labels.toArray(new String[0]),
                         new DialogInterface.OnClickListener() {
                             @Override
@@ -716,11 +717,11 @@ public final class SoftKeyboard {
     }
 
     /** Spinner 显示名数组（与 StepMode.values() 下标一一对应）。 */
-    private static String[] modeLabels() {
+    private static String[] modeLabels(android.content.Context ctx) {
         StepMode[] modes = StepMode.values();
         String[] labels = new String[modes.length];
         for (int i = 0; i < modes.length; i++) {
-            labels[i] = modes[i].label;
+            labels[i] = ctx.getString(modes[i].labelRes);
         }
         return labels;
     }
@@ -732,7 +733,7 @@ public final class SoftKeyboard {
             return;
         }
         et.setVisibility(View.VISIBLE);
-        et.setHint(mode.hint());
+        et.setHint(mode.hintRes());
     }
 
     /** 收集对话框里的全部步骤；任一步非法时在对应输入框标错并返回 null。 */
@@ -754,9 +755,9 @@ public final class SoftKeyboard {
             StepMode mode = StepMode.values()[sp.getSelectedItemPosition()];
             String value = et.getVisibility() == View.GONE
                     ? "" : et.getText().toString();
-            String err = mode.validate(value);
-            if (err != null) {
-                et.setError(err);
+            int err = mode.validateRes(value);
+            if (err != 0) {
+                et.setError(et.getContext().getString(err));
                 return null;
             }
             steps.add(new Step(mode, mode.normalize(value)));

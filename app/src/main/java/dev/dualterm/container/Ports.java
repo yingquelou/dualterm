@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import dev.dualterm.R;
+
 /**
  * 容器对外端口声明。
  *
@@ -28,6 +30,21 @@ public final class Ports {
     private static final String SEP = "|";
 
     private Ports() {
+    }
+
+    /**
+     * 端口写法非法。只带**资源 id 与参数**，不带现成的句子：
+     * 本类没有 Context（也不该为了取串去要），文案由调用方按当前语言渲染。
+     */
+    public static final class BadPortException extends IllegalArgumentException {
+        public final int messageRes;
+        public final Object[] args;
+
+        BadPortException(int messageRes, Object... args) {
+            super("bad port spec (res=" + messageRes + ")");
+            this.messageRes = messageRes;
+            this.args = args;
+        }
     }
 
     /** 一条端口声明。宿主端口与容器端口分开保留，将来真要加重映射时不用改存储格式。 */
@@ -67,7 +84,7 @@ public final class Ports {
      */
     public static Mapping parse(String spec) {
         if (spec == null || spec.trim().isEmpty()) {
-            throw new IllegalArgumentException("端口为空");
+            throw new BadPortException(R.string.ports_empty);
         }
         String s = spec.trim();
 
@@ -76,19 +93,19 @@ public final class Ports {
             String proto = s.substring(slash + 1).trim().toLowerCase(Locale.ROOT);
             s = s.substring(0, slash);
             if (!"tcp".equals(proto)) {
-                throw new IllegalArgumentException("只支持 tcp 端口（" + spec + "）");
+                throw new BadPortException(R.string.ports_tcp_only, spec);
             }
         }
         if (s.indexOf('[') >= 0) {
-            throw new IllegalArgumentException("不支持 IPv6 写法（" + spec + "）");
+            throw new BadPortException(R.string.ports_no_ipv6, spec);
         }
         if (s.indexOf('-') >= 0) {
-            throw new IllegalArgumentException("不支持端口范围（" + spec + "）");
+            throw new BadPortException(R.string.ports_no_range, spec);
         }
 
         String[] parts = s.split(":", -1);
         if (parts.length > 3) {
-            throw new IllegalArgumentException("端口写法看不懂（" + spec + "），用 -p 宿主:容器");
+            throw new BadPortException(R.string.ports_unparsable, spec);
         }
         if (parts.length == 1) {
             int p = port(parts[0], spec);
@@ -103,16 +120,16 @@ public final class Ports {
     private static int port(String raw, String spec) {
         String t = raw.trim();
         if (t.isEmpty()) {
-            throw new IllegalArgumentException("端口缺失（" + spec + "）");
+            throw new BadPortException(R.string.ports_missing, spec);
         }
         int v;
         try {
             v = Integer.parseInt(t);
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("端口不是数字：" + t);
+            throw new BadPortException(R.string.ports_not_number, t);
         }
         if (v < 1 || v > 65535) {
-            throw new IllegalArgumentException("端口超出 1-65535：" + v);
+            throw new BadPortException(R.string.ports_out_of_range, v);
         }
         return v;
     }
@@ -162,39 +179,50 @@ public final class Ports {
         prefs(ctx).edit().remove(KEY_PREFIX + container).apply();
     }
 
-    public static String describe(List<Mapping> mappings) {
+    /**
+     * 把一组端口拼成一句人话。分隔符由调用方给（{@code R.string.list_sep}）——
+     * 这个方法只管拼，不碰资源，桌面回归可以不造 Context 就测到。
+     */
+    public static String describe(String sep, List<Mapping> mappings) {
         if (mappings == null || mappings.isEmpty()) {
             return "";
         }
         StringBuilder sb = new StringBuilder();
         for (Mapping m : mappings) {
             if (sb.length() > 0) {
-                sb.append('、');
+                sb.append(sep);
             }
             sb.append(m.container);
         }
         return sb.toString();
     }
 
+    /** 有没有低于 1024 的端口（需要 root 才能绑）。 */
+    public static boolean hintNeedsRoot(List<Mapping> mappings) {
+        if (mappings != null) {
+            for (Mapping m : mappings) {
+                if (m.privileged()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** 创建成功后的引导话术：把「怎么连」说到能直接抄的程度。 */
-    public static String hint(List<Mapping> mappings) {
+    public static String hint(Context ctx, List<Mapping> mappings) {
         if (mappings == null || mappings.isEmpty()) {
             return "";
         }
+        int port = mappings.get(0).container;
         StringBuilder sb = new StringBuilder();
-        sb.append("已记录端口 ").append(describe(mappings)).append("（tcp）。\n");
-        sb.append("在容器里让服务监听 0.0.0.0:") .append(mappings.get(0).container)
-                .append("（不要只听 127.0.0.1），然后：\n");
-        sb.append("  手机浏览器   http://127.0.0.1:").append(mappings.get(0).container).append('\n');
-        sb.append("  同一局域网   http://<手机 Wi-Fi IP>:").append(mappings.get(0).container)
-                .append("（路由器开了 AP 隔离就连不通）\n");
-        boolean privileged = false;
-        for (Mapping m : mappings) {
-            privileged |= m.privileged();
-        }
-        if (privileged) {
-            sb.append("提示：低于 1024 的端口需要 root 模式（菜单 → Root Shell），")
-                    .append("容器里的假 root 绑不上特权端口。\n");
+        sb.append(ctx.getString(R.string.ports_hint_recorded,
+                describe(ctx.getString(R.string.list_sep), mappings)));
+        sb.append(ctx.getString(R.string.ports_hint_listen, port));
+        sb.append(ctx.getString(R.string.ports_hint_browser, port));
+        sb.append(ctx.getString(R.string.ports_hint_lan, port));
+        if (hintNeedsRoot(mappings)) {
+            sb.append(ctx.getString(R.string.ports_hint_root));
         }
         return sb.toString();
     }

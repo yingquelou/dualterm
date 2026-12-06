@@ -1,5 +1,6 @@
 import dev.dualterm.term.TerminalView;
 import dev.dualterm.ui.KbdLayout;
+import dev.dualterm.R;
 import dev.dualterm.ui.StepMode;
 
 /**
@@ -57,10 +58,10 @@ public class KbdTest {
         }
     }
 
-    static void err(String validateResult, String expectedFragment, String what) {
-        ok(validateResult != null && validateResult.contains(expectedFragment),
-                what + "（应报错含「" + expectedFragment + "」，实际="
-                + validateResult + "）");
+    /** 校验结果：非法时应当是期望的那条文案资源 id（0 = 合法，不算报错）。 */
+    static void errRes(int actualRes, int expectedRes, String what) {
+        ok(actualRes == expectedRes,
+                what + "（应报 res " + expectedRes + "，实际 res " + actualRes + "）");
     }
 
     static void bytes(byte[] actual, int[] expected, String what) {
@@ -85,9 +86,9 @@ public class KbdTest {
 
     static void enumShape() {
         eq(StepMode.values().length, 6, "模式数量");
-        // Spinner 下标 = ordinal，label 不得为空（否则下拉显示空行）
+        // Spinner 下标 = ordinal，label 资源必须存在（否则下拉显示空行）
         for (StepMode m : StepMode.values()) {
-            ok(!m.label.isEmpty(), m.name() + ".label 非空");
+            ok(m.labelRes != 0, m.name() + ".labelRes 非 0");
         }
         eq(StepMode.from("text"), StepMode.TEXT, "from 小写兼容旧格式");
         eq(StepMode.from("HEX"), StepMode.HEX, "from 忽略大小写");
@@ -98,9 +99,9 @@ public class KbdTest {
 
     static void textCases() {
         StepMode m = StepMode.TEXT;
-        ok(m.validate("ls -la") == null, "text 非空合法");
-        err(m.validate("  "), "需要发送内容", "text 空白");
-        err(m.validate(""), "需要发送内容", "text 空");
+        eq(m.validateRes("ls -la"), 0, "text 非空合法");
+        errRes(m.validateRes("  "), R.string.step_mode_text_need, "text 空白");
+        errRes(m.validateRes(""), R.string.step_mode_text_need, "text 空");
         eq(m.normalize("ls -la"), "ls -la", "text normalize 原样");
         bytes(m.bytesOf("ok"), new int[]{'o', 'k'}, "text ascii");
         bytes(m.bytesOf("€"), new int[]{0xe2, 0x82, 0xac}, "text UTF-8 多字节");
@@ -113,21 +114,21 @@ public class KbdTest {
 
     static void ctrlCases() {
         StepMode m = StepMode.CTRL;
-        ok(m.validate("A") == null, "ctrl 字母合法");
-        ok(m.validate("\\") == null, "ctrl 反斜杠合法");
-        ok(m.validate("^a") == null, "ctrl 带前缀合法");
-        ok(m.validate("]") == null, "ctrl ] 合法（vim tag 跳转 ^]）");
-        ok(m.validate("^]") == null, "ctrl 前缀 ] 合法");
-        ok(m.validate("[") == null, "ctrl [ 合法（ESC）");
-        ok(m.validate("@") == null, "ctrl @ 合法（NUL）");
-        ok(m.validate("^") == null, "ctrl ^ 合法（^^=RS）");
-        ok(m.validate("_") == null, "ctrl _ 合法（US）");
-        ok(m.validate("?") == null, "ctrl ? 合法（DEL 特例）");
-        ok(m.validate(" ") == null, "ctrl 空格合法（NUL）");
-        err(m.validate("AB"), "填单个", "ctrl 两字符");
-        err(m.validate("1"), "填单个", "ctrl 数字（'3'&0x1f=^S 是错的）");
-        err(m.validate(""), "填单个", "ctrl 空");
-        err(m.validate("ä"), "填单个", "ctrl 非 ASCII 字母");
+        eq(m.validateRes("A"), 0, "ctrl 字母合法");
+        eq(m.validateRes("\\"), 0, "ctrl 反斜杠合法");
+        eq(m.validateRes("^a"), 0, "ctrl 带前缀合法");
+        eq(m.validateRes("]"), 0, "ctrl ] 合法（vim tag 跳转 ^]）");
+        eq(m.validateRes("^]"), 0, "ctrl 前缀 ] 合法");
+        eq(m.validateRes("["), 0, "ctrl [ 合法（ESC）");
+        eq(m.validateRes("@"), 0, "ctrl @ 合法（NUL）");
+        eq(m.validateRes("^"), 0, "ctrl ^ 合法（^^=RS）");
+        eq(m.validateRes("_"), 0, "ctrl _ 合法（US）");
+        eq(m.validateRes("?"), 0, "ctrl ? 合法（DEL 特例）");
+        eq(m.validateRes(" "), 0, "ctrl 空格合法（NUL）");
+        errRes(m.validateRes("AB"), R.string.ctrl_err, "ctrl 两字符");
+        errRes(m.validateRes("1"), R.string.ctrl_err, "ctrl 数字（'3'&0x1f=^S 是错的）");
+        errRes(m.validateRes(""), R.string.ctrl_err, "ctrl 空");
+        errRes(m.validateRes("ä"), R.string.ctrl_err, "ctrl 非 ASCII 字母");
         eq(m.normalize("^a"), "A", "ctrl 剥前缀+大写");
         eq(m.normalize("z"), "Z", "ctrl 大写");
         eq(m.normalize("\\"), "\\", "ctrl 反斜杠原样");
@@ -152,8 +153,8 @@ public class KbdTest {
 
     static void escCases() {
         StepMode m = StepMode.ESC;
-        ok(m.validate("") == null, "esc 留空合法（只发 ESC）");
-        ok(m.validate("[H") == null, "esc 序列合法");
+        eq(m.validateRes(""), 0, "esc 留空合法（只发 ESC）");
+        eq(m.validateRes("[H"), 0, "esc 序列合法");
         eq(m.normalize("[15~"), "[15~", "esc normalize 原样");
         bytes(m.bytesOf(""), new int[]{0x1b}, "esc 留空=裸 ESC");
         bytes(m.bytesOf("[H"), new int[]{0x1b, '[', 'H'}, "esc [H");
@@ -166,12 +167,12 @@ public class KbdTest {
 
     static void hexCases() {
         StepMode m = StepMode.HEX;
-        ok(m.validate("00") == null, "hex 00 合法");
-        ok(m.validate("7f") == null, "hex 7f 合法");
-        ok(m.validate("F") == null, "hex 单位合法");
-        err(m.validate("1g"), "十六进制", "hex 非法字符");
-        err(m.validate("123"), "十六进制", "hex 三位");
-        err(m.validate(""), "十六进制", "hex 空");
+        eq(m.validateRes("00"), 0, "hex 00 合法");
+        eq(m.validateRes("7f"), 0, "hex 7f 合法");
+        eq(m.validateRes("F"), 0, "hex 单位合法");
+        errRes(m.validateRes("1g"), R.string.step_mode_hex_need, "hex 非法字符");
+        errRes(m.validateRes("123"), R.string.step_mode_hex_need, "hex 三位");
+        errRes(m.validateRes(""), R.string.step_mode_hex_need, "hex 空");
         eq(m.normalize("F"), "0f", "hex 单位补零");
         eq(m.normalize("FF"), "ff", "hex 大写转小写");
         bytes(m.bytesOf("00"), new int[]{0x00}, "hex 00=NUL");
@@ -186,7 +187,7 @@ public class KbdTest {
 
     static void retCases() {
         StepMode m = StepMode.RET;
-        ok(m.validate("") == null, "ret 空值合法（输入框隐藏，值为空串）");
+        eq(m.validateRes(""), 0, "ret 空值合法（输入框隐藏，值为空串）");
         eq(m.normalize(""), "", "ret normalize 空串");
         bytes(m.bytesOf(""), new int[]{0x0d}, "ret=CR");
         eq(m.autoLabel(""), "↵", "ret autoLabel");
@@ -197,14 +198,14 @@ public class KbdTest {
 
     static void delayCases() {
         StepMode m = StepMode.DELAY;
-        ok(m.validate("300") == null, "delay 300 合法");
-        ok(m.validate(" 1 ") == null, "delay 带空白合法");
-        ok(m.validate("10000") == null, "delay 上界合法");
-        ok(m.validate("1") == null, "delay 下界合法");
-        err(m.validate("0"), "1–10000", "delay 低于下界");
-        err(m.validate("10001"), "1–10000", "delay 超上界");
-        err(m.validate("abc"), "毫秒数", "delay 非数字");
-        err(m.validate(""), "毫秒数", "delay 空");
+        eq(m.validateRes("300"), 0, "delay 300 合法");
+        eq(m.validateRes(" 1 "), 0, "delay 带空白合法");
+        eq(m.validateRes("10000"), 0, "delay 上界合法");
+        eq(m.validateRes("1"), 0, "delay 下界合法");
+        errRes(m.validateRes("0"), R.string.step_mode_delay_range, "delay 低于下界");
+        errRes(m.validateRes("10001"), R.string.step_mode_delay_range, "delay 超上界");
+        errRes(m.validateRes("abc"), R.string.step_mode_delay_need, "delay 非数字");
+        errRes(m.validateRes(""), R.string.step_mode_delay_need, "delay 空");
         eq(m.normalize(" 300 "), "300", "delay normalize 去空白");
         eq(m.autoLabel("300"), "⏱300", "delay autoLabel");
         bytes(m.bytesOf("300"), new int[]{}, "delay 不产出字节");

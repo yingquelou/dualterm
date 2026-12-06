@@ -253,7 +253,7 @@ public class MainActivity extends Activity
         terminal.setDeadInputListener(new TerminalView.DeadInputListener() {
             @Override
             public void onInputWhileDead() {
-                toast("会话已结束 · 点下方「重启」继续");
+                toast(getString(R.string.sess_dead_hint));
             }
         });
         // 捏合改字号后落盘，下次进来还是这个大小
@@ -566,19 +566,16 @@ public class MainActivity extends Activity
     /** 引导创建第一个容器：rootfs 不再随 APK 分发，第一次进容器模式必然走到这里。 */
     private void showNoContainerGuide() {
         new AlertDialog.Builder(this)
-                .setTitle("还没有容器")
-                .setMessage("安装包不再内置系统镜像。先获取一个镜像，再从镜像创建容器：\n\n"
-                        + "· 拉取镜像（联网，Alpine 约 3MB；直连 Hub 不通可在镜像源设置里换源）\n"
-                        + "· 导入 docker save / export 出的 tar\n\n"
-                        + "创建好之后就能进容器模式了。")
-                .setNegativeButton("取消", null)
-                .setNeutralButton("导入 tar 镜像", new android.content.DialogInterface.OnClickListener() {
+                .setTitle(R.string.nocontainer_title)
+                .setMessage(R.string.nocontainer_body)
+                .setNegativeButton(R.string.button_cancel, null)
+                .setNeutralButton(R.string.nocontainer_import, new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
                         containerDialogs.pickArchiveForImport();
                     }
                 })
-                .setPositiveButton("拉取镜像", new android.content.DialogInterface.OnClickListener() {
+                .setPositiveButton(R.string.nocontainer_pull, new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
                         containerDialogs.showPullDialog();
@@ -635,13 +632,13 @@ public class MainActivity extends Activity
             LaunchSpec spec = Shells.localSpec(getApplicationContext(), useRoot);
             startSession(MODE_LOCAL, null, spec);
         } catch (Throwable t) {
-            showError("无法启动本地 Shell", describe(t));
+            showError(getString(R.string.start_local_failed), describe(t));
         }
     }
 
     @Override
     public void startContainer(String containerName) {
-        showOverlay("准备容器 " + containerName + " …");
+        showOverlay(getString(R.string.start_preparing_container, containerName));
         final String preferred = prefs.getString("runtime", "proot");
         final Context appContext = getApplicationContext();
         // 代次号：连续切换容器时，前一个启动任务的回调作废，避免旧容器
@@ -689,12 +686,13 @@ public class MainActivity extends Activity
                                 if (alt != null) {
                                     fallbackTried = true;
                                     Containers.setActive(MainActivity.this, alt);
-                                    toast("容器 " + containerName + " 无法启动，已切到 " + alt);
+                                    toast(getString(R.string.start_container_fallback,
+                                            containerName, alt));
                                     startContainer(alt);
                                     return;
                                 }
                             }
-                            showError("容器模式启动失败", describe(t));
+                            showError(getString(R.string.start_container_failed), describe(t));
                         }
                     });
                 }
@@ -728,7 +726,10 @@ public class MainActivity extends Activity
         try {
             session.start();
         } catch (Throwable t) {
-            showError("启动终端会话失败", describe(t));
+            showError(getString(R.string.start_session_failed),
+                    t instanceof TermSession.PtyException
+                            ? getString(R.string.pty_failed, ((TermSession.PtyException) t).errno)
+                            : describe(t));
             return;
         }
         // id = 根进程 pid：start() 成功后必然 > 0，存活期内内核保证唯一
@@ -916,7 +917,7 @@ public class MainActivity extends Activity
      */
     private void showExitBar(int code) {
         sessionEnded = true;
-        exitText.setText(describeExit(code) + " · 输出仍在屏上");
+        exitText.setText(getString(R.string.exit_note_onscreen, describeExit(code)));
         exitText.setTextColor(code == 0 ? 0xFF8A90A0 : 0xFFFF8A65);
         exitBar.setVisibility(View.VISIBLE);
         updateChrome();
@@ -932,9 +933,9 @@ public class MainActivity extends Activity
     }
 
     /** 128+n 是 waitpid 的信号编码：130 = SIGINT、137 = SIGKILL、143 = SIGTERM。 */
-    private static String describeExit(int code) {
+    private String describeExit(int code) {
         if (code == 0) {
-            return "会话已结束（exit 0）";
+            return getString(R.string.exit_normal);
         }
         if (code > 128 && code <= 192) {
             int sig = code - 128;
@@ -956,12 +957,12 @@ public class MainActivity extends Activity
                     name = "signal " + sig;
                     break;
             }
-            return "被 " + name + " 终止（" + code + "）";
+            return getString(R.string.exit_killed_by, name, code);
         }
         if (code < 0) {
-            return "会话异常结束（" + code + "）";
+            return getString(R.string.exit_abnormal, code);
         }
-        return "会话异常退出（code " + code + "）";
+        return getString(R.string.exit_abnormal_code, code);
     }
 
     /* -------------------- TermSession.Listener -------------------- */
@@ -1003,7 +1004,7 @@ public class MainActivity extends Activity
                 if (isFinishing() || isDestroyed() || !hasWindowFocus()) {
                     return;
                 }
-                copyToClipboard(text, "程序已写入剪贴板（%d 个字符）");
+                copyToClipboard(text, R.string.clip_written);
             }
         });
     }
@@ -1073,8 +1074,9 @@ public class MainActivity extends Activity
                 : "docker".equals(prefs.getString("runtime", "proot"));
 
         StringBuilder label = new StringBuilder(
-                local ? "本地" : "容器 · " + (tab != null ? tab.container
-                        : Containers.activeName(this)));
+                local ? getString(R.string.mode_local)
+                        : getString(R.string.chip_container, tab != null ? tab.container
+                                : Containers.activeName(this)));
         if (local && root) {
             label.append(" · root");
         }
@@ -1118,23 +1120,25 @@ public class MainActivity extends Activity
             setSegment(statusFont, "· " + terminal.getTextSizeSp() + "sp");
             setSegment(statusPid, session.getPid() > 0 ? "· " + session.getPid() : null);
         } else {
-            setSegment(statusGeom, "等待启动");
+            setSegment(statusGeom, getString(R.string.status_waiting));
             setSegment(statusFont, null);
             setSegment(statusPid, null);
         }
         // 改了配置但还没在现行会话上生效时，这一行是唯一的常驻提示：
         // 用户在哪个页面都能看见「还有 N 项没应用」，不用去菜单里翻。
         int pending = PendingRestart.count(this);
-        setSegment(statusPending, pending > 0 ? "· 待应用 " + pending : null);
+        setSegment(statusPending, pending > 0
+                ? getString(R.string.status_pending, pending) : null);
 
-        // 末尾的补充消息：extra 通常是「进程已退出，code=…」，别再缀一个重复的「已退出」
+        // 末尾的补充消息：extra 通常是 describeExit() 的整句，已经说明白怎么退的，
+        // 就不要再缀一个重复的「已退出」。
         String note = null;
         if (session != null && !session.isRunning()
-                && (extra == null || !extra.contains("退出"))) {
-            note = "· 已退出";
+                && (extra == null || extra.isEmpty())) {
+            note = getString(R.string.status_exited);
         }
         if (extra != null && !extra.isEmpty()) {
-            note = (note == null ? "· " : note + " · ") + extra;
+            note = (note == null ? getString(R.string.status_sep) : note + getString(R.string.status_sep)) + extra;
             if (fullscreen) {
                 toast(extra);
             }
@@ -1185,17 +1189,17 @@ public class MainActivity extends Activity
     public void showError(String title, String message) {
         new AlertDialog.Builder(this)
                 .setTitle(title)
-                .setMessage(message == null ? "未知错误" : message)
-                .setPositiveButton("知道了", null)
+                .setMessage(message == null ? getString(R.string.err_unknown) : message)
+                .setPositiveButton(R.string.btn_ok, null)
                 .show();
     }
 
-    private static String describe(Throwable t) {
-        if (t == null) {
-            return "未知错误";
+    private String describe(Throwable t) {
+        // 只带资源 id 的异常在这里统一出人话（第 36 节：纯逻辑类不拼句子）
+        if (t instanceof dev.dualterm.term.Shells.BadNameException) {
+            return ((dev.dualterm.term.Shells.BadNameException) t).render(this);
         }
-        String msg = t.getMessage();
-        return (msg == null || msg.isEmpty()) ? t.toString() : msg;
+        return dev.dualterm.util.ResException.describe(this, t);
     }
 
     @Override
@@ -1333,9 +1337,11 @@ public class MainActivity extends Activity
                 // 用强调色 + 加粗标，不再往标签里塞「● 」前缀——前缀会把每一行的
                 // 文字起点推向右边，用户还得先认出「那个点在说我在哪」。
                 for (Tab t : tabs.values()) {
-                    labels.add((MODE_LOCAL.equals(t.mode) ? "本地" : "容器 · " + t.container)
+                    labels.add((MODE_LOCAL.equals(t.mode)
+                                    ? getString(R.string.mode_local)
+                                    : getString(R.string.sess_row_container, t.container))
                             + " · pid " + t.session.getPid()
-                            + (t.session.isRunning() ? "" : "（已退出）"));
+                            + (t.session.isRunning() ? "" : getString(R.string.sess_row_exited)));
                 }
                 return labels;
             }
@@ -1422,17 +1428,17 @@ public class MainActivity extends Activity
             Containers.Item item = items.get(i);
             // 行里只放「选哪个」要用的两样：容器名、来自哪个镜像；活动容器标一下
             labels[i] = item.name + "  ·  " + item.image
-                    + (item.name.equals(active) ? "（当前）" : "");
+                    + (item.name.equals(active) ? getString(R.string.item_current) : "");
         }
         new AlertDialog.Builder(this)
-                .setTitle("在哪个容器里新建会话")
+                .setTitle(R.string.pick_container_title)
                 .setItems(labels, new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
-                        openContainerSession(items.get(which).name);
+                            openContainerSession(items.get(which).name);
                     }
                 })
-                .setNegativeButton("取消", null)
+                .setNegativeButton(R.string.button_cancel, null)
                 .show();
     }
 
@@ -1514,7 +1520,7 @@ public class MainActivity extends Activity
         if (hw != hardKeyboard) {
             hardKeyboard = hw;
             if (hw && uiReady) {
-                toast("已连接物理键盘：屏幕键条已收起，Esc/Tab/方向键直接用键盘");
+                toast(getString(R.string.hw_kbd_connected));
             }
         }
         if (terminal != null) {
@@ -1536,12 +1542,12 @@ public class MainActivity extends Activity
     private String takeoverLabel() {
         switch (takeoverMode()) {
             case 1:
-                return "始终交给输入法";
+                return getString(R.string.ime_takeover_always);
             case 2:
-                return "从不（字母逐键直发）";
+                return getString(R.string.ime_takeover_never);
             default:
-                return terminal != null && terminal.isImeTakeover()
-                        ? "自动：已接管" : "自动：未接管";
+                return getString(terminal != null && terminal.isImeTakeover()
+                        ? R.string.ime_takeover_auto_on : R.string.ime_takeover_auto_off);
         }
     }
 
@@ -1556,9 +1562,9 @@ public class MainActivity extends Activity
     private String wrapColsLabel() {
         int v = prefs.getInt("wrap_cols", 0);
         if (v == TerminalView.WRAP_NO_WRAP) {
-            return "不折行（横向拖动）";
+            return getString(R.string.wrap_nowrap_label);
         }
-        return v > 0 ? v + " 列" : "跟随屏幕";
+        return v > 0 ? getString(R.string.wrap_fixed_value, v) : getString(R.string.wrap_follow_screen);
     }
 
     /**
@@ -1603,7 +1609,7 @@ public class MainActivity extends Activity
 
         // 锚点：不写这一行，用户没法判断「80 列」相对自己屏幕是宽还是窄
         TextView anchor = new TextView(this);
-        anchor.setText("当前屏幕 " + screenCols + " 列 · " + sp + "sp");
+        anchor.setText(getString(R.string.wrap_anchor, screenCols, sp));
         anchor.setTextSize(12);
         anchor.setTextColor(0xFF9AA0AC);
         box.addView(anchor);
@@ -1611,13 +1617,13 @@ public class MainActivity extends Activity
         final RadioGroup group = new RadioGroup(this);
         group.setOrientation(RadioGroup.VERTICAL);
         final RadioButton rbScreen = new RadioButton(this);
-        rbScreen.setText("跟随屏幕");
+        rbScreen.setText(R.string.wrap_follow_screen);
         rbScreen.setId(View.generateViewId());
         final RadioButton rbFixed = new RadioButton(this);
-        rbFixed.setText("固定列宽");
+        rbFixed.setText(R.string.wrap_fixed_cols);
         rbFixed.setId(View.generateViewId());
         final RadioButton rbNoWrap = new RadioButton(this);
-        rbNoWrap.setText("不折行");
+        rbNoWrap.setText(R.string.wrap_no_wrap);
         rbNoWrap.setId(View.generateViewId());
         group.addView(rbScreen);
         group.addView(rbFixed);
@@ -1639,7 +1645,7 @@ public class MainActivity extends Activity
         colsInput.setSelectAllOnFocus(true);
         final TextView plus = stepButton("+");
         TextView unit = new TextView(this);
-        unit.setText("列");
+        unit.setText(R.string.wrap_unit_cols);
         unit.setTextSize(13);
         unit.setPadding(dp(6), 0, 0, 0);
 
@@ -1683,15 +1689,11 @@ public class MainActivity extends Activity
                 minus.setEnabled(fixed);
                 plus.setEnabled(fixed);
                 if (checkedId == rbScreen.getId()) {
-                    hint.setText("折行宽度 = 屏幕列数（当前 " + screenCols
-                            + " 列）；转屏或改字号后自动跟着变，与旧行为一致。");
+                    hint.setText(getString(R.string.wrap_hint_screen, screenCols));
                 } else if (checkedId == rbNoWrap.getId()) {
-                    hint.setText("一行有多少内容都不折，按 1024 列存；程序仍按屏幕宽排版，"
-                            + "超宽只来自程序自己不知道宽度的输出（cat 长行、日志、JSON）。");
+                    hint.setText(R.string.wrap_hint_nowrap);
                 } else {
-                    hint.setText("逻辑行超过设定列数才折行，程序也按该宽度排版；屏幕比它窄时"
-                            + "左右拖动看右侧。不小于屏幕列数（" + screenCols + "）；"
-                            + "正好等于 " + screenCols + " 列时按「跟随屏幕」存。");
+                    hint.setText(getString(R.string.wrap_hint_fixed, screenCols));
                 }
             }
         });
@@ -1706,10 +1708,10 @@ public class MainActivity extends Activity
         }
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("终端行宽")
+                .setTitle(R.string.wrap_title)
                 .setView(box)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("确定", new android.content.DialogInterface.OnClickListener() {
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.button_ok, new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface d, int which) {
                         int value;
@@ -1729,7 +1731,7 @@ public class MainActivity extends Activity
                         }
                         prefs.edit().putInt("wrap_cols", value).apply();
                         terminal.setWrapColumns(value);
-                        toast("终端行宽：" + wrapColsLabel());
+                        toast(getString(R.string.wrap_toast, wrapColsLabel()));
                     }
                 })
                 .show();
@@ -1748,7 +1750,8 @@ public class MainActivity extends Activity
         tv.setGravity(android.view.Gravity.CENTER);
         tv.setClickable(true);
         tv.setFocusable(true);
-        tv.setContentDescription(label.equals("+") ? "加十列" : "减十列");
+        tv.setContentDescription(getString(label.equals("+")
+                ? R.string.wrap_plus_desc : R.string.wrap_minus_desc));
         return tv;
     }
 
@@ -1767,9 +1770,9 @@ public class MainActivity extends Activity
 
     private void showImeTakeoverDialog() {
         final String[] labels = new String[]{
-                "自动（输入法界面可见时接管）",
-                "始终交给输入法（盲打风险自担）",
-                "从不（硬键盘字母逐键直发）",
+                getString(R.string.ime_opt_auto),
+                getString(R.string.ime_opt_always),
+                getString(R.string.ime_opt_never),
         };
         int cur = takeoverMode();
         // 说明文字不放 setMessage：实测（M2010J19SC，MIUI）它与 setSingleChoiceItems
@@ -1777,17 +1780,17 @@ public class MainActivity extends Activity
         // 缩短 message 也复现），列表整个看不见、无法选档。取舍语义就写在选项文字里；
         // 详细代价与判定条件在 usage.md / limitations.md。
         new AlertDialog.Builder(this)
-                .setTitle("外接键盘中文输入")
+                .setTitle(R.string.ime_dlg_title)
                 .setSingleChoiceItems(labels, cur, new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
                         prefs.edit().putInt("hw_ime", which).apply();
                         terminal.setImeTakeoverMode(which);
                         dialog.dismiss();
-                        toast("外接键盘中文输入：" + takeoverLabel());
+                        toast(getString(R.string.ime_toast_prefix, takeoverLabel()));
                     }
                 })
-                .setNegativeButton("取消", null)
+                .setNegativeButton(R.string.button_cancel, null)
                 .show();
     }
 
@@ -1857,61 +1860,76 @@ public class MainActivity extends Activity
         java.util.List<Integer> sessionIds = new java.util.ArrayList<>();
         int pending = PendingRestart.count(this);
         if (pending > 0) {
-            sessionLabels.add("应用变更并重启（" + pending + " 项）");
+            sessionLabels.add(getString(R.string.menu_apply_pending, pending));
             sessionIds.add(33);
         }
-        sessionLabels.add("会话列表行数：" + sessionRowsLabel());
+        sessionLabels.add(getString(R.string.menu_session_rows, sessionRowsLabel()));
         sessionIds.add(29);
-        sessionLabels.add("重启当前会话");
+        sessionLabels.add(getString(R.string.menu_restart_session));
         sessionIds.add(1);
-        sessionLabels.add("退出应用（结束会话）");
+        sessionLabels.add(getString(R.string.menu_quit_app));
         sessionIds.add(17);
         int[] sessionIdArray = new int[sessionIds.size()];
         for (int i = 0; i < sessionIdArray.length; i++) {
             sessionIdArray[i] = sessionIds.get(i);
         }
-        groups.add(new MenuSheet.Group("会话",
+        groups.add(new MenuSheet.Group(getString(R.string.menu_group_session),
                 sessionLabels.toArray(new String[0]), sessionIdArray));
-        groups.add(new MenuSheet.Group("屏幕内容",
-                new String[]{"复制全部输出", "复制当前屏", "粘贴",
-                        "多行粘贴确认：" + (prefs.getBoolean("paste_confirm", true) ? "开" : "关"),
-                        "搜索输出…", "清屏"},
-                new int[]{2, 18, 3, 31, 32, 4}));
-        groups.add(new MenuSheet.Group("键盘与输入法",
-                new String[]{"切换输入法…", "输入法设置…",
-                        "外接键盘中文输入：" + takeoverLabel(),
-                        "快速访问栏…",
-                        "辅助键盘：恢复默认键集",
-                        "辅助键盘行数：" + maxRowsLabel()},
-                new int[]{24, 25, 26, 28, 20, 21}));
-        groups.add(new MenuSheet.Group("容器",
+        groups.add(new MenuSheet.Group(getString(R.string.menu_group_screen),
                 new String[]{
-                        "容器管理（" + Containers.items(this).size() + " 个容器 / "
-                                + Containers.images(this).size() + " 个镜像）",
-                        "管理控制台（docker 命令）…",
-                        "导入镜像（docker save/export 的 tar）…",
-                        "重建当前容器（清空其 rootfs）",
-                        "绑定目录（全局 " + Volumes.list(this).size() + " 项）",
-                        "运行时：" + runtimeLabel(),
+                        getString(R.string.menu_copy_all),
+                        getString(R.string.menu_copy_screen),
+                        getString(R.string.menu_paste),
+                        getString(R.string.menu_paste_confirm,
+                                getString(prefs.getBoolean("paste_confirm", true)
+                                        ? R.string.menu_on : R.string.menu_off)),
+                        getString(R.string.menu_search_output),
+                        getString(R.string.menu_clear_screen)},
+                new int[]{2, 18, 3, 31, 32, 4}));
+        groups.add(new MenuSheet.Group(getString(R.string.menu_group_keyboard),
+                new String[]{
+                        getString(R.string.menu_switch_ime),
+                        getString(R.string.menu_ime_settings),
+                        getString(R.string.ime_toast_prefix, takeoverLabel()),
+                        getString(R.string.menu_quick_bar),
+                        getString(R.string.menu_reset_keybar),
+                        getString(R.string.menu_keybar_rows, maxRowsLabel())},
+                new int[]{24, 25, 26, 28, 20, 21}));
+        groups.add(new MenuSheet.Group(getString(R.string.menu_group_container),
+                new String[]{
+                        getString(R.string.menu_containers_count,
+                                Containers.items(this).size(),
+                                Containers.images(this).size()),
+                        getString(R.string.menu_console),
+                        getString(R.string.menu_import),
+                        getString(R.string.menu_rebuild),
+                        getString(R.string.menu_volumes, Volumes.list(this).size()),
+                        getString(R.string.menu_runtime, runtimeLabel()),
                 },
                 new int[]{14, 16, 15, 9, 12, 8}));
         // 字号：原来是「字号 +」「字号 -」两项，现在并成外观组里的一行步进
         // （− / 字号 13sp / ＋，点 ± 原地生效、菜单不收起），见 fontStepRow()。
-        groups.add(new MenuSheet.Group("外观",
-                new String[]{fullscreen ? "退出全屏" : "全屏模式",
-                        "终端字号范围：" + fontMinSp() + "–" + fontMaxSp() + "sp",
-                        "终端行宽：" + wrapColsLabel(),
-                        "选区手柄：" + handleMetricsLabel()},
-                new int[]{11, 22, 30, 27}).withExtra(fontStepRow(), 0));
-        groups.add(new MenuSheet.Group("设置",
+        groups.add(new MenuSheet.Group(getString(R.string.menu_group_appearance),
                 new String[]{
-                        prefs.getBoolean("root", false) ? "Root Shell：开" : "Root Shell：关",
-                        prefs.getBoolean("osc52", false) ? "程序写剪贴板：开" : "程序写剪贴板：关",
-                        "存储权限：" + (hasAllFilesAccess() ? "已授权" : "未授权（点此开启）"),
+                        getString(fullscreen ? R.string.menu_exit_fullscreen
+                                : R.string.menu_fullscreen),
+                        getString(R.string.menu_font_range, fontMinSp(), fontMaxSp()),
+                        getString(R.string.menu_wrap_cols, wrapColsLabel()),
+                        getString(R.string.menu_handle, handleMetricsLabel())},
+                new int[]{11, 22, 30, 27}).withExtra(fontStepRow(), 0));
+        groups.add(new MenuSheet.Group(getString(R.string.menu_group_settings),
+                new String[]{
+                        getString(prefs.getBoolean("root", false)
+                                ? R.string.menu_root_on : R.string.menu_root_off),
+                        getString(prefs.getBoolean("osc52", false)
+                                ? R.string.menu_osc52_on : R.string.menu_osc52_off),
+                        getString(R.string.menu_storage,
+                                getString(hasAllFilesAccess()
+                                        ? R.string.menu_granted : R.string.menu_not_granted)),
                 },
                 new int[]{7, 23, 13}));
-        groups.add(new MenuSheet.Group("帮助",
-                new String[]{"使用说明…", "关于"},
+        groups.add(new MenuSheet.Group(getString(R.string.menu_group_help),
+                new String[]{getString(R.string.menu_usage), getString(R.string.menu_about)},
                 new int[]{19, 10}));
         return groups;
     }
@@ -1946,13 +1964,13 @@ public class MainActivity extends Activity
         row.setOrientation(LinearLayout.HORIZONTAL);
 
         final TextView minus = stepZone("−");
-        minus.setContentDescription("减小字号");
+        minus.setContentDescription(getString(R.string.font_decrease));
         final TextView value = new TextView(this);
         value.setTextSize(13);
         value.setGravity(android.view.Gravity.CENTER);
         value.setTextColor(0xFF9AA0AC);
         final TextView plus = stepZone("+");
-        plus.setContentDescription("增大字号");
+        plus.setContentDescription(getString(R.string.font_increase));
 
         row.addView(minus,
                 new LinearLayout.LayoutParams(dp(60), ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1995,7 +2013,7 @@ public class MainActivity extends Activity
     /** 步进行的显示：当前字号 + 到边界时把对应一侧变灰锁住（免得点了没反应像卡住）。 */
     private void syncFontStepRow(TextView minus, TextView value, TextView plus) {
         int sp = Math.round(terminal.getTextSizeSp());
-        value.setText("字号 " + sp + "sp");
+        value.setText(getString(R.string.font_size_label, sp));
         boolean atMin = sp <= fontMinSp();
         boolean atMax = sp >= fontMaxSp();
         minus.setEnabled(!atMin);
@@ -2005,7 +2023,8 @@ public class MainActivity extends Activity
     }
 
     private String runtimeLabel() {
-        return "docker".equals(prefs.getString("runtime", "proot")) ? "Docker（需 root）" : "PRoot";
+        return "docker".equals(prefs.getString("runtime", "proot"))
+                ? getString(R.string.runtime_docker) : "PRoot";
     }
 
     private boolean onMenuClick(int id) {
@@ -2048,7 +2067,7 @@ public class MainActivity extends Activity
                 return true;
             case 20:
                 softKbd.restoreDefaults();
-                toast("辅助键盘已恢复默认键集");
+                toast(getString(R.string.keybar_restored));
                 return true;
             case 21:
                 showKeyboardRowsDialog();
@@ -2092,7 +2111,7 @@ public class MainActivity extends Activity
             case 11:
                 applyFullscreen(!fullscreen);
                 if (fullscreen) {
-                    toast("已进入全屏：按返回键（或点 ✕）退出");
+                    toast(getString(R.string.fullscreen_entered));
                 }
                 return true;
             case 12:
@@ -2136,7 +2155,8 @@ public class MainActivity extends Activity
 
     private String sessionRowsLabel() {
         int n = sessionRowsMax();
-        return n <= 0 ? "不限（会话多则面板变长）" : "最多 " + n + " 行（超出滚动）";
+        return n <= 0 ? getString(R.string.rows_unlimited_panel)
+                : getString(R.string.rows_max_panel, n);
     }
 
     /**
@@ -2152,30 +2172,29 @@ public class MainActivity extends Activity
         if (cur > 0) {
             input.setText(String.valueOf(cur));
         } else {
-            input.setHint("留空 = 不限");
+            input.setHint(R.string.hint_empty_unlimited);
         }
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("会话列表最多几行")
-                .setMessage("会话下拉里一屏最多显示几行，超出部分在列表内竖向滚动。\n"
-                        + "留空或 0 表示不限（会话多则面板一直变长）。")
+                .setTitle(R.string.rows_dlg_title)
+                .setMessage(R.string.rows_dlg_msg)
                 .setView(input)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("确定", null)
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.button_ok, null)
                 .show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 int value = parseDialogInt(input.getText().toString(), 0);
                 if (value < 0 || value > 20) {
-                    toast("行数只能是 0–20（0 或留空 = 不限）");
+                    toast(getString(R.string.rows_err_session));
                     return;
                 }
                 prefs.edit().putInt("session_rows_max", value).apply();
                 dialog.dismiss();
                 // SessionPicker 每次打开都重建面板，下次点 chip 即生效，不用刷新
                 toast(value <= 0
-                        ? "会话列表：不限行数"
-                        : "会话列表最多 " + value + " 行，超出可竖向滚动");
+                        ? getString(R.string.rows_toast_unlimited)
+                        : getString(R.string.rows_toast_max, value));
             }
         });
     }
@@ -2183,7 +2202,8 @@ public class MainActivity extends Activity
     /** 菜单里显示可自定义区的行数上限设置。 */
     private String maxRowsLabel() {
         int n = prefs.getInt("soft_kbd_max_rows", 4);
-        return n <= 0 ? "不限（键多则键盘变高）" : "最多 " + n + " 行（超出滚动）";
+        return n <= 0 ? getString(R.string.kbd_rows_unlimited_panel)
+                : getString(R.string.kbd_rows_max_panel, n);
     }
 
     /**
@@ -2199,21 +2219,21 @@ public class MainActivity extends Activity
         if (cur > 0) {
             input.setText(String.valueOf(cur));
         } else {
-            input.setHint("留空 = 不限");
+            input.setHint(R.string.hint_empty_unlimited);
         }
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("辅助键盘最多几行")
-                .setMessage("可自定义区的行数上限，超出部分在键盘内竖向滚动。\n留空或 0 表示不限（键多则键盘一直变高）。")
+                .setTitle(R.string.kbd_rows_dlg_title)
+                .setMessage(R.string.kbd_rows_dlg_msg)
                 .setView(input)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("确定", null)
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.button_ok, null)
                 .show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 int value = parseDialogInt(input.getText().toString(), 0);
                 if (value < 0 || value > 10) {
-                    toast("行数只能是 0–10（0 或留空 = 不限）");
+                    toast(getString(R.string.kbd_rows_err));
                     return;
                 }
                 prefs.edit().putInt("soft_kbd_max_rows", value).apply();
@@ -2222,8 +2242,8 @@ public class MainActivity extends Activity
                 }
                 dialog.dismiss();
                 toast(value <= 0
-                        ? "键盘行数：不限"
-                        : "键盘最多 " + value + " 行，超出可竖向滚动");
+                        ? getString(R.string.kbd_rows_toast_unlimited)
+                        : getString(R.string.kbd_rows_toast_max, value));
             }
         });
     }
@@ -2254,7 +2274,7 @@ public class MainActivity extends Activity
         box.setPadding(pad, pad / 2, pad, 0);
 
         TextView minLabel = new TextView(this);
-        minLabel.setText("最小字号（sp，2–36）");
+        minLabel.setText(R.string.font_min_label);
         minLabel.setTextSize(12);
         minLabel.setTextColor(0xFF9AA0AE);
 
@@ -2264,7 +2284,7 @@ public class MainActivity extends Activity
         minInput.setText(String.valueOf(fontMinSp()));
 
         TextView maxLabel = new TextView(this);
-        maxLabel.setText("最大字号（sp，最大需大于最小）");
+        maxLabel.setText(R.string.font_max_label);
         maxLabel.setTextSize(12);
         maxLabel.setTextColor(0xFF9AA0AE);
         maxLabel.setPadding(0, (int) (10 * density), 0, 0);
@@ -2280,10 +2300,10 @@ public class MainActivity extends Activity
         box.addView(maxInput);
 
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("终端字号范围")
+                .setTitle(R.string.font_dlg_title)
                 .setView(box)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("确定", null)
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.button_ok, null)
                 .show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -2291,30 +2311,31 @@ public class MainActivity extends Activity
                 int min = parseDialogInt(minInput.getText().toString(), -1);
                 int max = parseDialogInt(maxInput.getText().toString(), -1);
                 if (min < 2 || min > 36) {
-                    toast("最小字号只能是 2–36");
+                    toast(getString(R.string.font_err_min));
                     return;
                 }
                 if (max < 4 || max > 72) {
-                    toast("最大字号只能是 4–72");
+                    toast(getString(R.string.font_err_max));
                     return;
                 }
                 if (min >= max) {
-                    toast("最大字号（" + max + "）必须大于最小字号（" + min + "）");
+                    toast(getString(R.string.font_err_order, max, min));
                     return;
                 }
                 prefs.edit().putInt("font_min", min).putInt("font_max", max).apply();
                 terminal.setFontRange(min, max);
                 updateStatus(null);
                 dialog.dismiss();
-                toast("字号范围：" + min + "–" + max + "sp");
+                toast(getString(R.string.font_range_toast, min, max));
             }
         });
     }
 
     /** 外观组里的一行摘要：当前手柄三围。 */
     private String handleMetricsLabel() {
-        return "杆 " + prefs.getInt("handle_stem_dp", 9) + "dp / 半径 "
-                + prefs.getInt("handle_radius_dp", 7) + "dp";
+        return getString(R.string.handle_summary,
+                prefs.getInt("handle_stem_dp", 9),
+                prefs.getInt("handle_radius_dp", 7));
     }
 
     /**
@@ -2331,7 +2352,7 @@ public class MainActivity extends Activity
         box.setPadding(pad, pad / 2, pad, 0);
 
         TextView stemLabel = new TextView(this);
-        stemLabel.setText("杆长（dp，4–40）：越长圆头离文字越远");
+        stemLabel.setText(R.string.handle_stem_label);
         stemLabel.setTextSize(12);
         stemLabel.setTextColor(0xFF9AA0AE);
         final EditText stemInput = new EditText(this);
@@ -2340,7 +2361,7 @@ public class MainActivity extends Activity
         stemInput.setText(String.valueOf(prefs.getInt("handle_stem_dp", 9)));
 
         TextView radiusLabel = new TextView(this);
-        radiusLabel.setText("圆头半径（dp，3–24）");
+        radiusLabel.setText(R.string.handle_radius_label);
         radiusLabel.setTextSize(12);
         radiusLabel.setTextColor(0xFF9AA0AE);
         radiusLabel.setPadding(0, gap, 0, 0);
@@ -2350,7 +2371,7 @@ public class MainActivity extends Activity
         radiusInput.setText(String.valueOf(prefs.getInt("handle_radius_dp", 7)));
 
         TextView touchLabel = new TextView(this);
-        touchLabel.setText("命中半径（dp，16–48）：手指粗细不同，点得中即可");
+        touchLabel.setText(R.string.handle_touch_label);
         touchLabel.setTextSize(12);
         touchLabel.setTextColor(0xFF9AA0AE);
         touchLabel.setPadding(0, gap, 0, 0);
@@ -2367,10 +2388,10 @@ public class MainActivity extends Activity
         box.addView(touchInput);
 
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("选区手柄")
+                .setTitle(R.string.handle_dlg_title)
                 .setView(box)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("确定", null)
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.button_ok, null)
                 .show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -2379,15 +2400,15 @@ public class MainActivity extends Activity
                 int radius = parseDialogInt(radiusInput.getText().toString(), -1);
                 int touch = parseDialogInt(touchInput.getText().toString(), -1);
                 if (stem < 4 || stem > 40) {
-                    toast("杆长只能是 4–40dp");
+                    toast(getString(R.string.handle_err_stem));
                     return;
                 }
                 if (radius < 3 || radius > 24) {
-                    toast("圆头半径只能是 3–24dp");
+                    toast(getString(R.string.handle_err_radius));
                     return;
                 }
                 if (touch < 16 || touch > 48) {
-                    toast("命中半径只能是 16–48dp");
+                    toast(getString(R.string.handle_err_touch));
                     return;
                 }
                 prefs.edit()
@@ -2397,7 +2418,7 @@ public class MainActivity extends Activity
                         .apply();
                 terminal.setHandleMetrics(stem, radius, touch);
                 dialog.dismiss();
-                toast("手柄：杆 " + stem + "dp / 半径 " + radius + "dp / 命中 " + touch + "dp");
+                toast(getString(R.string.handle_toast, stem, radius, touch));
             }
         });
     }
@@ -2405,10 +2426,10 @@ public class MainActivity extends Activity
     /** 真正结束会话（返回键只退后台，避免误触把正在跑的编译/tmux 杀掉）。 */
     private void confirmQuit() {
         new AlertDialog.Builder(this)
-                .setTitle("退出应用")
-                .setMessage("会结束本地 / 容器里正在跑的进程。\n\n只是想暂时离开的话，按返回键即可，会话会保持。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("退出", new android.content.DialogInterface.OnClickListener() {
+                .setTitle(R.string.quit_title)
+                .setMessage(R.string.quit_msg)
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.quit_confirm, new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
                         finish();
@@ -2420,10 +2441,10 @@ public class MainActivity extends Activity
     private void copyAll() {
         TermSession session = terminal.getSession();
         if (session == null) {
-            toast("当前没有会话");
+            toast(getString(R.string.no_session));
             return;
         }
-        copyToClipboard(session.getEmulator().getText(), "已复制 %d 个字符");
+        copyToClipboard(session.getEmulator().getText(), R.string.copy_all_toast);
     }
 
     /**
@@ -2433,23 +2454,23 @@ public class MainActivity extends Activity
     private void copyScreen() {
         TermSession session = terminal.getSession();
         if (session == null) {
-            toast("当前没有会话");
+            toast(getString(R.string.no_session));
             return;
         }
-        copyToClipboard(session.getEmulator().getScreenText(), "已复制当前屏 %d 个字符");
+        copyToClipboard(session.getEmulator().getScreenText(), R.string.copy_screen_toast);
     }
 
     /** 写剪贴板的统一入口。MIUI 上个别 ROM 会对写操作抛安全异常，兜住提示而不是崩。 */
-    private void copyToClipboard(String text, String toastTemplate) {
+    private void copyToClipboard(String text, int toastRes) {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null) {
             return;
         }
         try {
             cm.setPrimaryClip(ClipData.newPlainText("terminal", text));
-            toast(String.format(toastTemplate, text.length()));
+            toast(getString(toastRes, text.length()));
         } catch (Exception e) {
-            toast("复制失败：" + e.getMessage());
+            toast(getString(R.string.copy_failed, String.valueOf(e.getMessage())));
         }
     }
 
@@ -2468,7 +2489,7 @@ public class MainActivity extends Activity
                 text = item == null ? null : item.coerceToText(this);
             }
         } catch (Exception e) {
-            toast("读取剪贴板被拒绝或失败");
+            toast(getString(R.string.paste_denied));
             return;
         }
         if (text != null && text.length() > 0) {
@@ -2480,7 +2501,7 @@ public class MainActivity extends Activity
     private void togglePasteConfirm() {
         boolean on = !prefs.getBoolean("paste_confirm", true);
         prefs.edit().putBoolean("paste_confirm", on).apply();
-        toast(on ? "多行粘贴会先确认" : "多行粘贴不再确认（程序未开括号粘贴时仍按行执行）");
+        toast(getString(on ? R.string.paste_confirm_on : R.string.paste_confirm_off));
     }
 
     /**
@@ -2497,46 +2518,51 @@ public class MainActivity extends Activity
         box.setPadding(pad, pad / 2, pad, 0);
 
         final EditText input = new EditText(this);
-        input.setHint("要查找的文本");
+        input.setHint(R.string.search_hint);
         input.setSingleLine(true);
         box.addView(input);
 
         final CheckBox caseBox = new CheckBox(this);
-        caseBox.setText("区分大小写");
+        caseBox.setText(R.string.search_case);
         caseBox.setTextSize(13);
         box.addView(caseBox);
 
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("搜索输出")
+                .setTitle(R.string.search_title)
                 .setView(box)
-                .setNegativeButton("关闭", null)
-                .setNeutralButton("上一个", null)
-                .setPositiveButton("查找", null)
+                .setNegativeButton(R.string.search_close, null)
+                .setNeutralButton(R.string.search_prev, null)
+                .setPositiveButton(R.string.search_find, null)
                 .create();
 
         dialog.setOnShowListener(d -> {
             final Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
             final Button neutral = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
             neutral.setVisibility(View.GONE);
+            // 「第一次点 = 查找，之后 = 下一个」是按钮文字的三态。用状态位而不是
+            // 比较按钮上的字：文字要跟着语言变，比较字面量等于把翻译当逻辑用。
+            final boolean[] searched = {false};
 
             final Runnable doSearch = () -> {
                 String needle = input.getText().toString();
                 if (needle.isEmpty()) {
-                    toast("先输入要查找的文本");
+                    toast(getString(R.string.search_need_text));
                     return;
                 }
                 int n = terminal.search(needle, caseBox.isChecked());
                 if (n == 0) {
-                    toast("没有找到：" + needle);
+                    toast(getString(R.string.search_none, needle));
                     return;
                 }
-                positive.setText("下一个");
+                positive.setText(R.string.search_next);
                 neutral.setVisibility(View.VISIBLE);
-                toast(n == 1 ? "找到 1 处" : "共 " + n + " 处，已跳到第 1 处");
+                searched[0] = true;
+                toast(n == 1 ? getString(R.string.search_one)
+                        : getString(R.string.search_many, n));
             };
 
             positive.setOnClickListener(v -> {
-                if ("查找".contentEquals(positive.getText())) {
+                if (!searched[0]) {
                     doSearch.run();
                 } else {
                     terminal.searchStep(1);
@@ -2544,7 +2570,7 @@ public class MainActivity extends Activity
             });
             neutral.setOnClickListener(v -> terminal.searchStep(-1));
             input.setOnEditorActionListener((v, actionId, event) -> {
-                if ("查找".contentEquals(positive.getText())) {
+                if (!searched[0]) {
                     doSearch.run();
                 } else {
                     terminal.searchStep(1);
@@ -2631,7 +2657,7 @@ public class MainActivity extends Activity
         // 之后就别再打扰——全屏的意义就是没有 chrome。
         if (on && !prefs.getBoolean("menu_hint", false)) {
             prefs.edit().putBoolean("menu_hint", true).apply();
-            toast("全屏下菜单入口：长按键行的 ⌨");
+            toast(getString(R.string.fullscreen_menu_hint));
         }
     }
 
@@ -2793,9 +2819,16 @@ public class MainActivity extends Activity
         dropTabs(MODE_CONTAINER, name);
     }
 
+    /**
+     * 登记一条待应用改动。
+     *
+     * <p>存的是**资源名**而不是已经渲染好的文字：这条记录可能跨语言切换存活
+     * （改完设置没重启就换了语言），存文字会让对话框里一半旧语言一半新语言。
+     * 渲染统一走 {@link #pendingLabel}。
+     */
     @Override
-    public void markPending(String scope, String label) {
-        PendingRestart.mark(this, scope, label);
+    public void markPending(String scope, int labelRes) {
+        PendingRestart.mark(this, scope, getResources().getResourceEntryName(labelRes));
         updateStatus(null);
     }
 
@@ -2826,7 +2859,7 @@ public class MainActivity extends Activity
 
     private void requestStorageAccess() {
         if (hasAllFilesAccess()) {
-            toast("存储权限已授予");
+            toast(getString(R.string.storage_granted));
             return;
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -2842,7 +2875,7 @@ public class MainActivity extends Activity
                     android.Manifest.permission.READ_EXTERNAL_STORAGE,
                     android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1001);
         }
-        toast("授予后容器里的 /sdcard 绑定才能看到真实文件");
+        toast(getString(R.string.storage_note));
     }
 
     /* -------------------- 全屏结束 -------------------- */
@@ -2850,11 +2883,11 @@ public class MainActivity extends Activity
     private void toggleRoot() {
         boolean next = !prefs.getBoolean("root", false);
         prefs.edit().putBoolean("root", next).apply();
-        markPending(PendingRestart.SCOPE_LOCAL, "Root Shell");
+        markPending(PendingRestart.SCOPE_LOCAL, R.string.pending_root);
         if (next && !Shells.isRootAvailable()) {
-            toast("没找到 su，本地模式仍会以普通应用身份运行");
+            toast(getString(R.string.root_no_su));
         } else {
-            toast(next ? "本地模式将尝试 su 提权（已登记待应用）" : "已关闭 root（已登记待应用）");
+            toast(getString(next ? R.string.root_on_pending : R.string.root_off_pending));
         }
         // 没有活动会话时 chip 回退显示配置值，切换后立刻反映出来
         updateModeButtons();
@@ -2868,16 +2901,15 @@ public class MainActivity extends Activity
     private void toggleOsc52() {
         boolean next = !prefs.getBoolean("osc52", false);
         prefs.edit().putBoolean("osc52", next).apply();
-        toast(next ? "已允许程序写剪贴板（vim 的 \"+y 等生效）"
-                : "已禁止程序写剪贴板");
+        toast(getString(next ? R.string.osc52_on : R.string.osc52_off));
     }
 
     private void toggleRuntime() {
         boolean docker = "docker".equals(prefs.getString("runtime", "proot"));
         prefs.edit().putString("runtime", docker ? "proot" : "docker").apply();
         // 运行时是启动参数里最底层的一项，只能重建会话；但重建该由用户决定
-        markPending(PendingRestart.SCOPE_ALL, "运行时");
-        toast("容器运行时：" + runtimeLabel() + "（已登记待应用，在菜单 → 会话里应用）");
+        markPending(PendingRestart.SCOPE_ALL, R.string.pending_runtime);
+        toast(getString(R.string.runtime_toast, runtimeLabel()));
         updateModeButtons();
     }
 
@@ -2888,32 +2920,62 @@ public class MainActivity extends Activity
      * 掐断正在跑的会话；而「运行时」这种改动又没有明确的「什么时候算改完」。
      * 统一成先登记、再在这里集中确认，用户自己选时机，一次重启吃下全部改动。
      */
+    /**
+     * 一条待应用改动的整行文字。
+     *
+     * <p>前缀（本地 / 所有容器 / 容器名）在这里一次拼好，模板在资源里：不要让
+     * {@code PendingRestart.Entry} 自己拼「本地 Shell · 」——那是纯数据类，
+     * 一旦它开始拼语言片段，同一条记录就会出现两种取串路径。
+     */
+    private String pendingLabel(PendingRestart.Entry e) {
+        String label = pendingLabelText(e.label);
+        if (PendingRestart.SCOPE_LOCAL.equals(e.scope)) {
+            return getString(R.string.pending_label_local, label);
+        }
+        if (PendingRestart.SCOPE_ALL.equals(e.scope)) {
+            return getString(R.string.pending_label_all, label);
+        }
+        String target = e.target();
+        if (!target.isEmpty()) {
+            return target + " · " + label;
+        }
+        return label;
+    }
+
+    /**
+     * 待应用标签从资源名还原成当前语言的文字。旧版本存过原文（升级前的记录），
+     * 名字查不到就原样显示——宁可显示旧语言的半句，也不能让条目空掉。
+     */
+    private String pendingLabelText(String key) {
+        int id = getResources().getIdentifier(key, "string", getPackageName());
+        return id == 0 ? key : getString(id);
+    }
+
     private void applyPendingChanges() {
         final java.util.List<PendingRestart.Entry> entries = PendingRestart.list(this);
         if (entries.isEmpty()) {
-            toast("没有待生效的改动");
+            toast(getString(R.string.pending_none));
             updateStatus(null);
             return;
         }
-        StringBuilder sb = new StringBuilder("这些改动已经保存，但现行会话还在用旧配置：\n\n");
+        StringBuilder sb = new StringBuilder(getString(R.string.pending_head));
         for (PendingRestart.Entry e : entries) {
-            sb.append("· ").append(e.describe()).append('\n');
+            sb.append("· ").append(pendingLabel(e)).append('\n');
         }
-        sb.append("\n应用只重启当前模式的会话（里面正在跑的命令会被结束）；"
-                + "属于其它容器的改动会留着，切过去之后再应用。");
+        sb.append(getString(R.string.pending_tail));
         new AlertDialog.Builder(this)
-                .setTitle("应用变更（" + entries.size() + " 项）")
+                .setTitle(getString(R.string.pending_title, entries.size()))
                 .setMessage(sb.toString())
-                .setNegativeButton("稍后", null)
-                .setNeutralButton("已手动重启过", new android.content.DialogInterface.OnClickListener() {
+                .setNegativeButton(R.string.pending_later, null)
+                .setNeutralButton(R.string.pending_rebooted, new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
                         PendingRestart.clear(MainActivity.this);
                         updateStatus(null);
-                        toast("已清除待应用标记");
+                        toast(getString(R.string.pending_cleared));
                     }
                 })
-                .setPositiveButton("应用并重启", new android.content.DialogInterface.OnClickListener() {
+                .setPositiveButton(R.string.pending_apply, new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
                         // 只应用「当前模式能应用」的那些：别的容器的会话不在眼前，
@@ -2939,9 +3001,8 @@ public class MainActivity extends Activity
                         PendingRestart.set(MainActivity.this, remain);
                         updateStatus(null);
                         if (applied.isEmpty()) {
-                            toast(remain.isEmpty()
-                                    ? "没有待生效的改动"
-                                    : "当前模式的会话不受这些改动影响；切到对应容器后再应用");
+                            toast(getString(remain.isEmpty()
+                                    ? R.string.pending_none : R.string.pending_other_scope));
                         }
                     }
                 })
@@ -2955,16 +3016,15 @@ public class MainActivity extends Activity
             return;
         }
         new AlertDialog.Builder(this)
-                .setTitle("重建容器 " + name)
-                .setMessage("会用原镜像重新物化一份干净的 rootfs，工作目录（/root）保留。"
-                        + "容器里装过的软件会全部丢失；镜像和宿主绑定目录不受影响。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("确定重建", new android.content.DialogInterface.OnClickListener() {
+                .setTitle(getString(R.string.rebuild_title, name))
+                .setMessage(R.string.rebuild_msg)
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.rebuild_confirm, new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
                         // 只重建这一个容器的 tab；别的容器会话继续跑
                         dropTabs(MODE_CONTAINER, name);
-                        showOverlay("重建容器 " + name + " …");
+                        showOverlay(getString(R.string.rebuild_progress, name));
                         background.execute(new Runnable() {
                             @Override
                             public void run() {
@@ -2982,7 +3042,7 @@ public class MainActivity extends Activity
                                         @Override
                                         public void run() {
                                             hideOverlay();
-                                            showError("重建失败", describe(e));
+                                            showError(getString(R.string.rebuild_failed), describe(e));
                                         }
                                     });
                                 }
@@ -3007,39 +3067,24 @@ public class MainActivity extends Activity
             if (cm != null) {
                 cm.setPrimaryClip(ClipData.newPlainText("url", url));
             }
-            toast("没有可用浏览器，链接已复制：" + url);
+            toast(getString(R.string.browser_missing, url));
         } catch (Exception e) {
-            toast("打开失败：" + describe(e));
+            toast(getString(R.string.open_failed, describe(e)));
         }
     }
 
     private void showAbout() {
-        String message = "双态终端 DualTerm " + versionLabel() + "\n\n"
-                + "模式 A｜本地：直接 fork 应用沙箱内的 /system/bin/sh，"
-                + "可选 su 提权。共享 Android 内核与文件系统。\n\n"
-                + "模式 B｜容器：PRoot 用户态重定向，每个容器自带独立 rootfs（Alpine），"
-                + "容器内假 root、可 apk add 装包，不污染 Android。\n\n"
-                + "容器与镜像：镜像只是模板，容器从镜像物化一份可写 rootfs 后互相独立。"
-                + "管理命令只在 App 的「容器管理控制台」里执行（菜单 → 容器管理控制台），"
-                + "容器内不放任何脚本，因此不会和镜像自带的 docker 同名冲突，也没法被绕过。\n"
-                + "控制台支持：\n"
-                + "  docker ps [-a] / images / run / start / stop / rm / rmi / pull\n"
-                + "  docker load -i x.tar / import x.tar 名:标签\n"
-                + "内置 CLI 是子集，不支持 build / push / compose。\n\n"
-                + "镜像导入：认 docker save 的层叠包（manifest.json，含 .wh. 白化与多架构目录）"
-                + "和 docker export 的扁平 rootfs，也认 containerd/podman 的 OCI 布局；"
-                + "镜像架构必须与设备一致。\n\n"
-                + "Docker 后端需设备自带 root 与 dockerd，多数手机内核不支持，仅作实验开关。";
+        String message = getString(R.string.about_body, versionLabel());
         new AlertDialog.Builder(this)
-                .setTitle("关于")
+                .setTitle(R.string.about_title)
                 .setMessage(message)
-                .setNeutralButton("使用说明", new android.content.DialogInterface.OnClickListener() {
+                .setNeutralButton(R.string.about_usage, new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
                         openUrl(HELP_URL);
                     }
                 })
-                .setPositiveButton("好的", null)
+                .setPositiveButton(R.string.about_ok, null)
                 .show();
     }
 
@@ -3094,13 +3139,13 @@ public class MainActivity extends Activity
         // （back 逐层退，最后才离开应用）。会话不受影响。
         if (fullscreen) {
             applyFullscreen(false);
-            toast("已退出全屏，会话保持运行");
+            toast(getString(R.string.fullscreen_exited));
             return;
         }
         // 返回键在终端里不该等于「杀掉正在跑的进程」：退到后台，回来还在原处。
         // 真正结束会话走菜单里的「退出应用」。
         moveTaskToBack(true);
-        toast("已退到后台，会话保持运行（菜单 → 退出应用 可结束）");
+        toast(getString(R.string.moved_to_background));
     }
 
     @Override

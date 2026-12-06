@@ -93,25 +93,25 @@ public class PortsTest {
 
     /* -------------------- 提示文案 -------------------- */
 
+    /**
+     * 提示文案本身在 res/values 里（多语言门禁负责三语齐全），这里只测与文案无关的判定：
+     * 要不要提 root、端口怎么拼。渲染那一步需要 Context，桌面回归不提供。
+     */
     static void testHint() {
         List<Ports.Mapping> one = new ArrayList<>();
         one.add(Ports.parse("8080"));
-        String h = Ports.hint(one);
-        ok("提示含 0.0.0.0", h.contains("0.0.0.0:8080"));
-        ok("提示含 127.0.0.1", h.contains("http://127.0.0.1:8080"));
-        ok("提示含局域网", h.contains("Wi-Fi IP"));
-        ok("普通端口不提 root", !h.contains("Root Shell"));
+        ok("普通端口不需要 root", !Ports.hintNeedsRoot(one));
 
         List<Ports.Mapping> low = new ArrayList<>();
         low.add(Ports.parse("80"));
-        ok("低端口提示 root", Ports.hint(low).contains("Root Shell"));
+        ok("低端口需要 root", Ports.hintNeedsRoot(low));
 
-        ok("空列表无提示", Ports.hint(new ArrayList<Ports.Mapping>()).isEmpty());
+        ok("空列表不需要 root", !Ports.hintNeedsRoot(new ArrayList<Ports.Mapping>()));
 
         List<Ports.Mapping> two = new ArrayList<>();
         two.add(Ports.parse("8080"));
         two.add(Ports.parse("9090"));
-        eq("describe 多端口", "8080、9090", Ports.describe(two));
+        eq("describe 多端口", "8080, 9090", Ports.describe(", ", two));
     }
 
     /* -------------------- 骨架 -------------------- */

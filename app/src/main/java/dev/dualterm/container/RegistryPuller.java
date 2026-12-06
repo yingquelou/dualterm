@@ -13,7 +13,10 @@ import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.Locale;
 
+import dev.dualterm.R;
 import dev.dualterm.util.Fs;
+import dev.dualterm.util.ResException;
+import dev.dualterm.util.Text;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -48,15 +51,11 @@ public final class RegistryPuller {
     private static final String REGISTRY = "https://registry-1.docker.io/v2/";
 
     /** 带状态码的 HTTP 失败：换源流程据此判断「要不要补 token 再试一次」。 */
-    static final class StatusException extends IOException {
+    static final class StatusException extends ResException {
         final int code;
         final String wwwAuth;   // 401 应答的 WWW-Authenticate 头，供 realm 解析；可空
 
-        StatusException(int code, String message) {
-            this(code, message, null);
-        }
-
-        StatusException(int code, String message, String wwwAuth) {
+        StatusException(int code, Text message, String wwwAuth) {
             super(message);
             this.code = code;
             this.wwwAuth = wwwAuth;
@@ -102,10 +101,10 @@ public final class RegistryPuller {
     public static Ref parseRef(String input) throws IOException {
         String s = input == null ? "" : input.trim();
         if (s.isEmpty()) {
-            throw new IOException("用法：docker pull 名[:标签]，例如 docker pull debian:12");
+            throw new ResException(Text.of(R.string.pull_err_usage));
         }
         if (s.contains("@")) {
-            throw new IOException("暂不支持 digest 引用（名@sha256:…），请用标签形式");
+            throw new ResException(Text.of(R.string.pull_err_digest));
         }
         // 首段含点 / 冒号 / localhost 即 registry 域名。冒号只可能是端口写法，
         // 本期明确拒绝自建 registry，也就顺带消掉了「端口 vs tag」的歧义。
@@ -117,16 +116,13 @@ public final class RegistryPuller {
             if (first.indexOf('.') >= 0 || first.indexOf(':') >= 0
                     || "localhost".equalsIgnoreCase(first)) {
                 if (first.indexOf(':') >= 0) {
-                    throw new IOException("暂不支持带端口的自建 registry（" + first
-                            + "）\n请在电脑上 docker save 导出后，用「导入镜像」加载");
+                    throw new ResException(Text.of(R.string.pull_err_port_registry, first));
                 }
                 host = first.toLowerCase(Locale.US);
                 rest = s.substring(slash + 1);
                 if ("localhost".equals(host) || !host.matches(
                         "[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")) {
-                    throw new IOException("不认识的 registry 域名：" + first
-                            + "\n（支持公共 registry，如 ghcr.io / quay.io；"
-                            + "自建请导出 tar 后导入）");
+                    throw new ResException(Text.of(R.string.pull_err_host_unknown, first));
                 }
                 // Docker 官方域名的几种写法归一到 Hub，镜像源只作用于 Hub
                 if ("docker.io".equals(host) || "index.docker.io".equals(host)
@@ -147,25 +143,24 @@ public final class RegistryPuller {
             tag = rest.substring(i + 1);
         }
         if (repo.isEmpty()) {
-            throw new IOException("镜像名不完整：" + input);
+            throw new ResException(Text.of(R.string.pull_err_name_incomplete, input));
         }
         if (tag.isEmpty()) {
             tag = "latest";
         }
         repo = repo.toLowerCase(Locale.US);
         if (!repo.matches("[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*")) {
-            throw new IOException("镜像名含非法字符：" + repo
-                    + "\n（写法：名 / owner/名 / 域名/owner/名，全小写）");
+            throw new ResException(Text.of(R.string.pull_err_name_bad, repo));
         }
         if (!host.isEmpty() && !repo.contains("/")) {
-            throw new IOException("该 registry 需要 owner/名 两段：" + host + "/" + repo);
+            throw new ResException(Text.of(R.string.pull_err_need_owner, host + "/" + repo));
         }
         // 官方镜像的约定：Hub 上不带 / 的 repo 发请求时补 library/ 前缀
         if (host.isEmpty() && !repo.contains("/")) {
             repo = "library/" + repo;
         }
         if (!tag.matches("[A-Za-z0-9_][A-Za-z0-9._-]{0,127}")) {
-            throw new IOException("标签含非法字符：" + tag);
+            throw new ResException(Text.of(R.string.pull_err_tag_bad, tag));
         }
         // 第三方保留域名，避免与 Hub 上的同名镜像混成一个目录
         String local;
@@ -177,7 +172,7 @@ public final class RegistryPuller {
         }
         // local 会变成镜像目录名，也会被 Docker 后端拼进 su -c——闸门前置
         if (!Containers.validImageRef(local)) {
-            throw new IOException("镜像名含非法字符，拒绝拉取：" + local);
+            throw new ResException(Text.of(R.string.pull_err_local_bad, local));
         }
         return new Ref(host, repo, tag, local);
     }
@@ -192,6 +187,7 @@ public final class RegistryPuller {
      */
     public static String normalizeMirror(String input) throws IOException {
         String s = input == null ? "" : input.trim();
+        // "官方" 是用户输入里的别名（不是给用户看的文案）：控制台里敲 clear / 官方 都当恢复官方直连
         if (s.isEmpty() || "clear".equalsIgnoreCase(s) || "官方".equals(s)) {
             return "";
         }
@@ -201,7 +197,7 @@ public final class RegistryPuller {
             hasScheme = true;
             s = s.substring(lower.indexOf("://") + 3);
         } else if (lower.contains("://")) {
-            throw new IOException("镜像源协议只支持 http(s)：" + input);
+            throw new ResException(Text.of(R.string.pull_err_mirror_scheme, input));
         } else {
             hasScheme = false;
         }
@@ -212,8 +208,7 @@ public final class RegistryPuller {
             s = s.substring(0, s.length() - 3);
         }
         if (s.isEmpty()) {
-            throw new IOException("镜像源地址不合法：" + input
-                    + "\n（示例：docker.1ms.run 或 https://docker.m.daocloud.io）");
+            throw new ResException(Text.of(R.string.pull_err_mirror_bad, input));
         }
         int slash = s.indexOf('/');
         String host = slash < 0 ? s : s.substring(0, slash);
@@ -225,8 +220,7 @@ public final class RegistryPuller {
         boolean ok = !host.isEmpty() && host.matches("[A-Za-z0-9._-]+")
                 && (port.isEmpty() || port.matches("\\d{1,5}"));
         if (!ok) {
-            throw new IOException("镜像源地址不合法：" + input
-                    + "\n（示例：docker.1ms.run 或 https://docker.m.daocloud.io）");
+            throw new ResException(Text.of(R.string.pull_err_mirror_bad, input));
         }
         return (hasScheme ? lower.substring(0, lower.indexOf("://") + 3) : "https://") + s;
     }
@@ -278,7 +272,7 @@ public final class RegistryPuller {
      * <p>linuxdeepin/deepin:latest 就是这一档：它只有一个 amd64 manifest，手机是
      * arm64——不在这里拦住，就要下完 90MB、解包、再做 ELF 校验才发现。
      */
-    public static String platformProblem(String abi, String os, String arch, String variant) {
+    public static Text platformProblem(String abi, String os, String arch, String variant) {
         if (isEmpty(os) || isEmpty(arch)) {
             return null; // 老 manifest 的 config 可能不写，别凭猜测拒绝
         }
@@ -291,7 +285,7 @@ public final class RegistryPuller {
         if (!isEmpty(variant)) {
             got.append('/').append(variant);
         }
-        return "该镜像发布的是 " + got + "，本机是 " + abi + "（需要 " + want + "）";
+        return Text.of(R.string.pull_platform_mismatch, got.toString(), abi, want);
     }
 
     /* -------------------- 层类型判定（纯函数） -------------------- */
@@ -304,17 +298,16 @@ public final class RegistryPuller {
         return rejectReason(mediaType) == null ? (isGzip(mediaType) ? 0 : 1) : -1;
     }
 
-    /** 白名单之外的层给出拒绝原因；可收的层返回 null。mediaType 缺省按 gzip 对待。 */
-    public static String rejectReason(String mediaType) {
+    /** 白名单之外的层给出拒绝原因（资源 id，见第 36 节）；可收的层返回 null。 */
+    public static Text rejectReason(String mediaType) {
         if (mediaType == null || mediaType.isEmpty()) {
             return null; // 老 manifest 不带字段；Hub 实际全是 gzip
         }
         if (mediaType.contains("nondistributable") || mediaType.contains("foreign")) {
-            return "该镜像包含不可分发层（" + mediaType + "），本端不支持";
+            return Text.of(R.string.pull_reject_nondistributable, mediaType);
         }
         if (mediaType.contains("zstd")) {
-            return "该镜像的层用了 zstd 压缩，本端不支持（需要 native 解码器）。"
-                    + "可在电脑上 docker save 后用本应用「导入镜像」（docker load -i）";
+            return Text.of(R.string.pull_reject_zstd);
         }
         if (isGzip(mediaType)) {
             return null;
@@ -322,7 +315,7 @@ public final class RegistryPuller {
         if (mediaType.endsWith(".tar")) {
             return null;
         }
-        return "不支持的层类型：" + mediaType;
+        return Text.of(R.string.pull_reject_unknown, mediaType);
     }
 
     private static boolean isGzip(String mediaType) {
@@ -348,21 +341,24 @@ public final class RegistryPuller {
         String hub = Containers.hubMirror(ctx);
         boolean isHub = ref.host.isEmpty();
         String registryBase = registryBase(ref.host, hub);
-        String where = !isHub ? ref.host : (hub.isEmpty() ? "Docker Hub" : "镜像源 " + hub);
-        report(progress, "查询 " + where + "：" + ref.repo + ":" + ref.tag + " …");
+        String where = !isHub ? ref.host
+                : (hub.isEmpty() ? ctx.getString(R.string.pull_where_hub)
+                : ctx.getString(R.string.pull_where_mirror, hub));
+        report(progress, ctx.getString(R.string.pull_progress_query,
+                where, ref.repo, ref.tag));
 
         File rootfs = Containers.imageRootfs(ctx, ref.local);
         int st = Containers.imageState(ctx, ref.local);
         if (st == Containers.IMG_REGISTERED) {
-            throw new IOException("镜像已存在：" + ref.local + "（先 docker rmi " + ref.local + "）");
+            throw new ResException(Text.of(R.string.pull_err_exists, ref.local, ref.local));
         }
         if (st == Containers.IMG_ORPHAN) {
             // 上次 pull 中途进程被杀的残留：注册表里没有，照 docker 语义清掉续拉。
             // 旧版在这里直接报「已存在（先 docker rmi）」，而 rmi 又说「镜像不存在」，
             // 用户两头被堵
-            report(progress, "清理上次未完成的拉取残留…");
+            report(progress, ctx.getString(R.string.pull_progress_cleanup));
             if (!Containers.clearOrphanImage(ctx, ref.local)) {
-                throw new IOException("残留目录删不掉（被占用？），重试或重启应用后再 pull");
+                throw new ResException(Text.of(R.string.pull_err_stale));
             }
         }
 
@@ -371,14 +367,14 @@ public final class RegistryPuller {
         String token = null;
         JSONObject manifest;
         try {
-            manifest = fetchManifest(registryBase, ref, null, progress);
+            manifest = fetchManifest(ctx, registryBase, ref, null, progress);
         } catch (StatusException e) {
             if (e.code != 401) {
                 throw e;
             }
             token = resolveToken(e.wwwAuth, ref.repo, isHub);
             try {
-                manifest = fetchManifest(registryBase, ref, token, progress);
+                manifest = fetchManifest(ctx, registryBase, ref, token, progress);
             } catch (StatusException e2) {
                 throw e2;
             } catch (IOException e2) {
@@ -393,18 +389,18 @@ public final class RegistryPuller {
 
         JSONArray layers = manifest.optJSONArray("layers");
         if (layers == null || layers.length() == 0) {
-            throw new IOException("manifest 里没有任何镜像层");
+            throw new ResException(Text.of(R.string.pull_err_no_layers));
         }
         // 层类型全部前置校验：任何一层不可收就直接拒绝，一个字节都别浪费
         for (int i = 0; i < layers.length(); i++) {
             JSONObject layer = layerAt(layers, i);
             String digest = layer.optString("digest", "");
             if (digest.isEmpty()) {
-                throw new IOException("第 " + (i + 1) + " 层缺少 digest");
+                throw new ResException(Text.of(R.string.pull_err_layer_no_digest, i + 1));
             }
-            String reason = rejectReason(layer.optString("mediaType", ""));
+            Text reason = rejectReason(layer.optString("mediaType", ""));
             if (reason != null) {
-                throw new IOException(reason);
+                throw new ResException(reason);
             }
         }
 
@@ -427,9 +423,10 @@ public final class RegistryPuller {
             // 代价只是盘上同时多留一个临时层文件
             int n = layers.length();
             File cur = new File(cache, "pull-layer-" + System.nanoTime());
-            report(progress, "下载 层 1/" + n + " …");
-            downloadBlob(registryBase, ref.repo, token, layerAt(layers, 0).optString("digest", ""),
-                    cur, progress, "层 1/" + n, isHub);
+            String first = ctx.getString(R.string.pull_label_layer, 1, n);
+            report(progress, ctx.getString(R.string.pull_progress_download, first));
+            downloadBlob(ctx, registryBase, ref.repo, token,
+                    layerAt(layers, 0).optString("digest", ""), cur, progress, first, isHub);
             for (int i = 0; i < n; i++) {
                 final File next;
                 Thread prefetch = null;
@@ -437,14 +434,14 @@ public final class RegistryPuller {
                 if (i + 1 < n) {
                     next = new File(cache, "pull-layer-" + System.nanoTime());
                     final String nextDigest = layerAt(layers, i + 1).optString("digest", "");
-                    final String nextLabel = "层 " + (i + 2) + "/" + n;
-                    report(progress, "后台预取 " + nextLabel + " …");
+                    final String nextLabel = ctx.getString(R.string.pull_label_layer, i + 2, n);
+                    report(progress, ctx.getString(R.string.pull_progress_prefetch, nextLabel));
                     final String tk = token;
                     prefetch = new Thread(new Runnable() {
                         @Override
                         public void run() {
                             try {
-                                downloadBlob(registryBase, ref.repo, tk, nextDigest, next,
+                                downloadBlob(ctx, registryBase, ref.repo, tk, nextDigest, next,
                                         null, nextLabel, isHub);
                             } catch (IOException e) {
                                 prefetchErr[0] = e;
@@ -456,7 +453,8 @@ public final class RegistryPuller {
                     next = null;
                 }
 
-                report(progress, "解包 层 " + (i + 1) + "/" + n + " …");
+                report(progress, ctx.getString(R.string.pull_progress_unpack,
+                        ctx.getString(R.string.pull_label_layer, i + 1, n)));
                 try (InputStream in = new FileInputStream(cur)) {
                     TarGzExtractor.extractLayer(in, rootfs, null);
                 } finally {
@@ -477,16 +475,16 @@ public final class RegistryPuller {
         } catch (InterruptedException e) {
             Containers.deleteRecursive(rootfs.getParentFile(), Containers.imagesDir(ctx));
             Thread.currentThread().interrupt();
-            throw new IOException("拉取被中断", e);
+            throw new ResException(Text.of(R.string.pull_err_interrupted), e);
         }
 
         // manifest 选对了平台也可能被中间层串味，落地后按 ELF 头再核一次
         // （与 alpine 快路径同一防御思想；导入路径的语义是提示不删，这里刚下载
         // 完还没有任何用户数据，直接丢弃更干净）
-        String problem = Containers.archProblem(rootfs);
+        String problem = Containers.archProblem(ctx, rootfs);
         if (problem != null) {
             Containers.deleteRecursive(rootfs.getParentFile(), Containers.imagesDir(ctx));
-            throw new IOException("拉取到的镜像与本机架构不符（" + problem + "），已丢弃");
+            throw new ResException(Text.of(R.string.pull_err_arch_mismatch, problem));
         }
 
         Containers.finalizeImage(ctx, ref.local, rootfs, progress);
@@ -494,7 +492,7 @@ public final class RegistryPuller {
             // Entrypoint / Cmd 只在拉取时拿得到一次，落地存盘，「按镜像启动」才有依据
             Containers.saveImageConfig(ctx, ref.local, ImageConfig.fromDockerJson(imageCfg));
         }
-        report(progress, "完成：" + ref.local);
+        report(progress, ctx.getString(R.string.pull_progress_done, ref.local));
         return ref.local;
     }
 
@@ -517,8 +515,7 @@ public final class RegistryPuller {
         if (!net) {
             return e;
         }
-        return new IOException(m + "\n\n连不上 Docker Hub（registry-1.docker.io）。"
-                + "大陆网络常这样：点容器面板的「换源」填一个国内镜像站（如 docker.1panel.live），再拉一次。", e);
+        return new ResException(Text.of(R.string.pull_hint_hub_down, m), e);
     }
 
     /**
@@ -543,13 +540,13 @@ public final class RegistryPuller {
             try {
                 body = getForText(url.toString(), null, null)[0];
             } catch (IOException e) {
-                throw new IOException("鉴权服务不可达（" + e.getMessage() + "）", e);
+                throw new ResException(Text.of(R.string.pull_err_auth_unreachable,
+                        String.valueOf(e.getMessage())), e);
             }
-            return tokenField(body, "鉴权端点 " + realm);
+            return tokenField(body, Text.of(R.string.pull_what_auth_endpoint, realm));
         }
         if (!hub) {
-            throw new IOException("该 registry 未提供匿名鉴权端点（缺少 realm），"
-                    + "可能是私有仓库或不支持匿名拉取");
+            throw new ResException(Text.of(R.string.pull_err_no_realm));
         }
         return token(repo);
     }
@@ -560,13 +557,14 @@ public final class RegistryPuller {
         try {
             body = getForText(AUTH_URL + repo + ":pull", null, null)[0];
         } catch (IOException e) {
-            throw new IOException("Docker Hub 不可达（" + e.getMessage() + "）", e);
+            throw new ResException(Text.of(R.string.pull_err_hub_unreachable,
+                    String.valueOf(e.getMessage())), e);
         }
-        return tokenField(body, "Docker Hub 鉴权应答");
+        return tokenField(body, Text.of(R.string.pull_what_hub_token));
     }
 
     /** token 应答里取 access_token / token 字段（两版规范字段名不同）。 */
-    private static String tokenField(String body, String what) throws IOException {
+    private static String tokenField(String body, Text what) throws IOException {
         try {
             JSONObject o = new JSONObject(body);
             String t = o.optString("token", "");
@@ -574,11 +572,11 @@ public final class RegistryPuller {
                 t = o.optString("access_token", "");
             }
             if (t.isEmpty()) {
-                throw new org.json.JSONException("缺少 token/access_token 字段");
+                throw new org.json.JSONException("missing token/access_token");
             }
             return t;
         } catch (org.json.JSONException e) {
-            throw new IOException(what + "异常（" + e.getMessage() + "）");
+            throw new ResException(Text.of(R.string.pull_err_what_broken, what, e.getMessage()));
         }
     }
 
@@ -596,7 +594,7 @@ public final class RegistryPuller {
         return end < 0 ? null : wwwAuth.substring(start, end);
     }
 
-    private static JSONObject fetchManifest(String registryBase, Ref ref, String token,
+    private static JSONObject fetchManifest(Context ctx, String registryBase, Ref ref, String token,
                                             ContainerRuntime.Progress progress) throws IOException {
         String url = registryBase + ref.repo + "/manifests/" + ref.tag;
         String[] r = getForText(url, token, ACCEPT_ALL);
@@ -605,9 +603,9 @@ public final class RegistryPuller {
 
         if (MT_LIST.equals(type) || MT_OCI_INDEX.equals(type)) {
             // tag 指向 manifest list：按设备 ABI 选平台，再按 digest 取单 manifest
-            JSONObject index = parseJson(body, "manifest 列表");
+            JSONObject index = parseJson(body, Text.of(R.string.pull_what_manifest_list));
             String digest = pickPlatform(index, ref);
-            report(progress, "选定平台，取 manifest（" + shortDigest(digest) + "）…");
+            report(progress, ctx.getString(R.string.pull_progress_pick, shortDigest(digest)));
             String[] m = getForText(registryBase + ref.repo + "/manifests/" + digest,
                     token, ACCEPT_SINGLE);
             body = m[0];
@@ -615,18 +613,18 @@ public final class RegistryPuller {
         }
         if (!MT_MANIFEST.equals(type) && !MT_OCI_MANIFEST.equals(type)) {
             if (type.contains("v1+")) {
-                throw new IOException("镜像太老（schema v1 manifest），本端不支持");
+                throw new ResException(Text.of(R.string.pull_err_manifest_v1));
             }
-            throw new IOException("registry 返回了不认识的 manifest 类型：" + type);
+            throw new ResException(Text.of(R.string.pull_err_manifest_type, type));
         }
-        return parseJson(body, "manifest");
+        return parseJson(body, Text.of(R.string.pull_what_manifest));
     }
 
     /** 从 manifest list 里挑匹配本设备的条目，返回其 digest；挑不出就列出全部可用平台。 */
     private static String pickPlatform(JSONObject index, Ref ref) throws IOException {
         JSONArray manifests = index.optJSONArray("manifests");
         if (manifests == null || manifests.length() == 0) {
-            throw new IOException("manifest 列表为空");
+            throw new ResException(Text.of(R.string.pull_err_list_empty));
         }
         String abi = ContainerBootstrap.abi();
         StringBuilder avail = new StringBuilder();
@@ -635,7 +633,7 @@ public final class RegistryPuller {
             try {
                 m = manifests.getJSONObject(i);
             } catch (org.json.JSONException e) {
-                throw new IOException("manifest 列表条目解析失败：" + e.getMessage());
+                throw new ResException(Text.of(R.string.pull_err_list_entry, e.getMessage()));
             }
             JSONObject p = m.optJSONObject("platform");
             if (p == null) {
@@ -656,8 +654,8 @@ public final class RegistryPuller {
                 }
             }
         }
-        throw new IOException("标签 " + ref.repo + ":" + ref.tag
-                + " 下没有匹配本设备（" + abi + "）的镜像\n可用平台：" + avail);
+        throw new ResException(Text.of(R.string.pull_err_no_platform,
+                abi, ref.repo, ref.tag, avail.toString()));
     }
 
     /**
@@ -701,11 +699,10 @@ public final class RegistryPuller {
             return null;
         }
         String variant = config.isNull("variant") ? "" : config.optString("variant", "");
-        String problem = platformProblem(ContainerBootstrap.abi(),
+        Text problem = platformProblem(ContainerBootstrap.abi(),
                 config.optString("os", ""), config.optString("architecture", ""), variant);
         if (problem != null) {
-            throw new IOException(problem + "\n该标签发布的就只有这个架构，换源或重试都不会变。"
-                    + "可在电脑上 docker save 后「导入镜像」，或换一个多架构镜像");
+            throw new ResException(Text.of(R.string.pull_err_single_arch, problem));
         }
         return config;
     }
@@ -714,37 +711,37 @@ public final class RegistryPuller {
         try {
             return layers.getJSONObject(i);
         } catch (org.json.JSONException e) {
-            throw new IOException("manifest 层条目解析失败：" + e.getMessage());
+            throw new ResException(Text.of(R.string.pull_err_layer_entry, e.getMessage()));
         }
     }
 
-    private static JSONObject parseJson(String body, String what) throws IOException {
+    private static JSONObject parseJson(String body, Text what) throws IOException {
         try {
             return new JSONObject(body);
         } catch (org.json.JSONException e) {
-            throw new IOException(what + "解析失败：" + e.getMessage());
+            throw new ResException(Text.of(R.string.pull_err_json, what, e.getMessage()));
         }
     }
 
     /* -------------------- 层下载（边下边验 sha256） -------------------- */
 
-    private static void downloadBlob(String registryBase, String repo, String token,
+    private static void downloadBlob(Context ctx, String registryBase, String repo, String token,
                                      String digest, File dest,
                                      ContainerRuntime.Progress progress, String label, boolean hub)
             throws IOException {
         try {
-            downloadBlobOnce(registryBase, repo, token, digest, dest, progress, label);
+            downloadBlobOnce(ctx, registryBase, repo, token, digest, dest, progress, label);
         } catch (StatusException e) {
             // manifest 匿名成功但 blob 要鉴权的镜像站（少见）：补 token 重试一次
             if (e.code != 401 || token != null) {
                 throw e;
             }
-            downloadBlobOnce(registryBase, repo, resolveToken(e.wwwAuth, repo, hub),
+            downloadBlobOnce(ctx, registryBase, repo, resolveToken(e.wwwAuth, repo, hub),
                     digest, dest, progress, label);
         }
     }
 
-    private static void downloadBlobOnce(String registryBase, String repo, String token,
+    private static void downloadBlobOnce(Context ctx, String registryBase, String repo, String token,
                                          String digest, File dest,
                                          ContainerRuntime.Progress progress, String label)
             throws IOException {
@@ -766,7 +763,7 @@ public final class RegistryPuller {
                 String loc = conn.getHeaderField("Location");
                 conn.disconnect();
                 if (loc == null || loc.isEmpty()) {
-                    throw new IOException("层下载重定向缺少 Location");
+                    throw new ResException(Text.of(R.string.pull_err_redirect_no_loc));
                 }
                 url = new URL(new URL(url), loc).toString();
                 continue;
@@ -774,7 +771,7 @@ public final class RegistryPuller {
             if (code != 200) {
                 String wwwAuth = conn.getHeaderField("WWW-Authenticate");
                 conn.disconnect();
-                throw httpError(code, "层 blob 下载", wwwAuth);
+                throw httpError(code, Text.of(R.string.pull_what_layer_blob), wwwAuth);
             }
             try {
                 MessageDigest md = MessageDigest.getInstance("SHA-256");
@@ -792,8 +789,9 @@ public final class RegistryPuller {
                         done += n;
                         if (total > 0 && done - lastReport >= 1024 * 1024) {
                             lastReport = done;
-                            report(progress, label + "：" + Containers.humanSize(done)
-                                    + " / " + Containers.humanSize(total));
+                            report(progress, ctx.getString(R.string.pull_progress_bytes,
+                                    label, Containers.humanSize(done),
+                                    Containers.humanSize(total)));
                         }
                     }
                 }
@@ -804,17 +802,18 @@ public final class RegistryPuller {
                     // want 来自 registry 的 digest，畸形值可能短于 12 字符，
                     // 直接 substring(0,12) 会抛越界，把「校验不符」变成无头异常。
                     int show = Math.min(12, want.length());
-                    throw new IOException(label + " 数据校验不符（期望 " + want.substring(0, show)
-                            + "…，实得 " + hex.substring(0, Math.min(12, hex.length())) + "…），网络异常？");
+                    throw new ResException(Text.of(R.string.pull_err_checksum, label,
+                            want.substring(0, show),
+                            hex.substring(0, Math.min(12, hex.length()))));
                 }
                 return;
             } catch (java.security.NoSuchAlgorithmException e) {
-                throw new IOException("本机缺少 SHA-256 实现", e);
+                throw new ResException(Text.of(R.string.pull_err_no_sha256), e);
             } finally {
                 conn.disconnect();
             }
         }
-        throw new IOException("层下载重定向次数过多");
+        throw new ResException(Text.of(R.string.pull_err_redirect_loop));
     }
 
     /* -------------------- HTTP 与小工具 -------------------- */
@@ -835,7 +834,7 @@ public final class RegistryPuller {
         if (code != 200) {
             String wwwAuth = conn.getHeaderField("WWW-Authenticate");
             conn.disconnect();
-            throw httpError(code, "查询 " + url, wwwAuth);
+            throw httpError(code, Text.of(R.string.pull_what_query, url), wwwAuth);
         }
         String type = conn.getContentType();
         StringBuilder out = new StringBuilder();
@@ -845,7 +844,7 @@ public final class RegistryPuller {
             while ((n = in.read(buf)) > 0) {
                 out.append(new String(buf, 0, n, "UTF-8"));
                 if (out.length() > 4 * 1024 * 1024) {
-                    throw new IOException("manifest 大得反常（超过 4MB），已中止");
+                    throw new ResException(Text.of(R.string.pull_err_manifest_too_big));
                 }
             }
         } finally {
@@ -855,19 +854,17 @@ public final class RegistryPuller {
     }
 
     /** HTTP 状态码 → 用户可读的错误（Hub 对私有/不存在仓库回 401/404 掩盖存在性）。 */
-    private static StatusException httpError(int code, String what, String wwwAuth) {
+    private static StatusException httpError(int code, Text what, String wwwAuth) {
         if (code == 404) {
-            return new StatusException(code, what + "：没有这个镜像/标签（404）");
+            return new StatusException(code, Text.of(R.string.pull_err_404, what), null);
         }
         if (code == 401) {
-            return new StatusException(code, what + "：拒绝访问（401）"
-                    + "——仓库可能不存在，或是不支持匿名拉取的私有仓库", wwwAuth);
+            return new StatusException(code, Text.of(R.string.pull_err_401, what), wwwAuth);
         }
         if (code == 429) {
-            return new StatusException(code, what + "：匿名拉取限速（同 IP 100 次/6 小时），"
-                    + "稍后再试，或在电脑上 docker save 后导入");
+            return new StatusException(code, Text.of(R.string.pull_err_429, what), null);
         }
-        return new StatusException(code, what + "失败：HTTP " + code);
+        return new StatusException(code, Text.of(R.string.pull_err_http, what, code), null);
     }
 
     private static String stripParams(String contentType) {

@@ -154,19 +154,17 @@ public final class ContainerSheet {
         actionBar.removeAllViews();
         // 图标 + 文字：四个动作挤一行，纯文字要 8 个汉字宽，图标把前缀的
         // 视觉重量接过去，文字只留动作词（规范见 Icons）
-        actionBar.addView(action("新建", R.drawable.ic_plus, true, v -> actions.onNewContainer()));
-        actionBar.addView(action("拉取", R.drawable.ic_pull, false, v -> actions.onPullImage()));
-        actionBar.addView(action("导入", R.drawable.ic_import, false, v -> actions.onImportTar()));
-        actionBar.addView(action("换源", R.drawable.ic_swap, false, v -> actions.onMirrorSettings()));
+        actionBar.addView(action(activity.getString(R.string.sheet_new), R.drawable.ic_plus, true, v -> actions.onNewContainer()));
+        actionBar.addView(action(activity.getString(R.string.sheet_pull), R.drawable.ic_pull, false, v -> actions.onPullImage()));
+        actionBar.addView(action(activity.getString(R.string.sheet_import), R.drawable.ic_import, false, v -> actions.onImportTar()));
+        actionBar.addView(action(activity.getString(R.string.sheet_mirror), R.drawable.ic_swap, false, v -> actions.onMirrorSettings()));
     }
 
     private void render() {
         listBox.removeAllViews();
 
         if (images.isEmpty()) {
-            emptyView.setText("还没有镜像。\n\n点下面「拉取」下载一个（alpine 走官方 CDN / 镜像源，"
-                    + "约 3MB），或用「导入」读入 docker save 的 tar。\n\n"
-                    + "容器只能由镜像创建，所以这里先有镜像才有容器。");
+            emptyView.setText(R.string.sheet_no_images_body);
             emptyView.setVisibility(View.VISIBLE);
             return;
         }
@@ -211,7 +209,9 @@ public final class ContainerSheet {
         long size = Containers.cachedImageSize(activity, image.name);
         String sizeText = size < 0 ? "…" : Containers.humanSize(size);
         ((TextView) row.findViewById(R.id.row_subtitle)).setText(
-                sizeText + " · " + (kids.isEmpty() ? "无容器" : kids.size() + " 个容器"));
+                sizeText + " · " + (kids.isEmpty()
+                        ? activity.getString(R.string.sheet_no_children)
+                        : activity.getString(R.string.sheet_children_count, kids.size())));
 
         // 没有容器时点了也展开不出东西，箭头一律收着，别留下"▾ 打开却是空"的错觉
         row.setOnClickListener(v -> {
@@ -235,9 +235,9 @@ public final class ContainerSheet {
 
         boolean open = expanded.contains(ORPHANS);
         ((TextView) row.findViewById(R.id.row_arrow)).setText(open ? "▼" : "▶");
-        ((TextView) row.findViewById(R.id.row_title)).setText("其他容器");
+        ((TextView) row.findViewById(R.id.row_title)).setText(R.string.sheet_orphans);
         ((TextView) row.findViewById(R.id.row_subtitle)).setText(
-                orphans.size() + " 个 · 来源镜像已不存在");
+                activity.getString(R.string.sheet_orphans_sub, orphans.size()));
         // 没有对应的镜像实体，属性入口无意义
         row.findViewById(R.id.row_more).setVisibility(View.GONE);
 
@@ -266,7 +266,7 @@ public final class ContainerSheet {
         }
 
         TextView state = row.findViewById(R.id.row_state);
-        state.setText(item.isRunning() ? "运行中" : "已停止");
+        state.setText(item.isRunning() ? R.string.state_running : R.string.state_stopped);
         state.setTextColor(activity.getColor(
                 item.isRunning() ? R.color.accent : R.color.text_dim));
 

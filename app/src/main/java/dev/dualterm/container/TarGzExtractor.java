@@ -12,6 +12,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
+import dev.dualterm.R;
+import dev.dualterm.util.ResException;
+import dev.dualterm.util.Text;
 
 /**
  * 极简 tar 解包器（ustar + pax 扩展头 + GNU 长文件名 + base-256 大文件），
@@ -103,7 +106,7 @@ public final class TarGzExtractor {
     private static int walk(InputStream source, File destDir, boolean whiteouts, Progress progress)
             throws IOException {
         if (!destDir.exists() && !destDir.mkdirs()) {
-            throw new IOException("无法创建目录：" + destDir);
+            throw new ResException(Text.of(R.string.tar_mkdir_failed, destDir));
         }
         final int bufSize = 64 * 1024;
         byte[] header = new byte[512];
@@ -274,7 +277,7 @@ public final class TarGzExtractor {
                 int want = (int) Math.min(buf.length, remaining);
                 int n = in.read(buf, 0, want);
                 if (n < 0) {
-                    throw new IOException("tar 数据被截断：" + out);
+                    throw new ResException(Text.of(R.string.tar_truncated, out));
                 }
                 fos.write(buf, 0, n);
                 remaining -= n;
@@ -299,7 +302,7 @@ public final class TarGzExtractor {
             ensureDir(parent, destDir);
         }
         if (!dir.mkdir() && !dir.isDirectory()) {
-            throw new IOException("无法创建目录：" + dir);
+            throw new ResException(Text.of(R.string.tar_mkdir_failed, dir));
         }
     }
 
@@ -380,7 +383,7 @@ public final class TarGzExtractor {
                 Files.delete(file.toPath());
             }
         } catch (IOException e) {
-            throw new IOException("无法清理符号链接：" + file, e);
+            throw new ResException(Text.of(R.string.tar_unlink_failed, file), e);
         }
     }
 

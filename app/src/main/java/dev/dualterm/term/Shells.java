@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
+import dev.dualterm.R;
 import dev.dualterm.util.Fs;
 
 /**
@@ -32,13 +33,13 @@ public final class Shells {
 
         if (useRoot && isRootAvailable()) {
             String[] env = localEnv(home, tmp, prefix);
-            return new LaunchSpec("本地 Shell (root)", new String[]{"su"}, env, home.getAbsolutePath(),
+            return new LaunchSpec(ctx.getString(R.string.sess_local_root), new String[]{"su"}, env, home.getAbsolutePath(),
                     true, false);
         }
 
         String shell = new File("/system/bin/sh").exists() ? "/system/bin/sh" : "sh";
         String[] env = localEnv(home, tmp, prefix);
-        return new LaunchSpec("本地 Shell", new String[]{shell, "-i"}, env, home.getAbsolutePath());
+        return new LaunchSpec(ctx.getString(R.string.mode_local), new String[]{shell, "-i"}, env, home.getAbsolutePath());
     }
 
     private static String[] localEnv(File home, File tmp, File prefix) {
@@ -146,11 +147,31 @@ public final class Shells {
 
     /**
      * 白名单校验一个将拼进 shell 的标识符（容器名 / 镜像 ref）。
-     * 不合法抛 IllegalArgumentException；message 里带上是什么字段，方便定位。
+     *
+     * <p>不合法抛 {@link BadNameException}：里面只放「哪个字段（资源 id）」与「原文」，
+     * 不出人话——这是纯逻辑类，取串统一交给渲染层（第 36 节）。
      */
-    public static void checkSafeName(String what, String value) {
+    public static void checkSafeName(int fieldRes, String value) {
         if (value == null || !value.matches("[A-Za-z0-9][A-Za-z0-9_.:/-]*")) {
-            throw new IllegalArgumentException(what + "含非法字符，拒绝执行：" + value);
+            throw new BadNameException(fieldRes, String.valueOf(value));
+        }
+    }
+
+    /** 非法标识符。渲染走 {@link #render(Context)}，全仓只有这一处拼这句话。 */
+    public static final class BadNameException extends IllegalArgumentException {
+        /** 哪个字段不合法（{@code R.string.shell_field_*}）。 */
+        public final int fieldRes;
+        /** 被拒绝的原文。 */
+        public final String value;
+
+        BadNameException(int fieldRes, String value) {
+            super(value);
+            this.fieldRes = fieldRes;
+            this.value = value;
+        }
+
+        public String render(Context ctx) {
+            return ctx.getString(R.string.shell_unsafe_name, ctx.getString(fieldRes), value);
         }
     }
 }

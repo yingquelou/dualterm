@@ -112,12 +112,22 @@ public final class TermSession {
         return pid;
     }
 
+    /** 伪终端创建失败：只带 errno，文案由 UI 层按当前语言渲染。 */
+    public static final class PtyException extends IllegalStateException {
+        public final int errno;
+
+        PtyException(int errno) {
+            super("pty fork failed: errno " + errno);
+            this.errno = errno;
+        }
+    }
+
     public void start() {
         int[] pidOut = new int[1];
         int master = NativePty.forkExec(spec.argv, spec.envp, spec.cwd,
                 emulator.getRows(), emulator.getCols(), pidOut);
         if (master < 0) {
-            throw new IllegalStateException("无法创建伪终端（errno " + (-master) + "）");
+            throw new PtyException(-master);
         }
         android.util.Log.i("DualTerm", "start pid=" + pidOut[0]
                 + " cwd=" + spec.cwd
