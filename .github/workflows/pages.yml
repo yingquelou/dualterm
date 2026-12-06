@@ -52,6 +52,11 @@ jobs:
 
       - name: 配置 Pages
         uses: actions/configure-pages@v5
+        with:
+          # 仓库还没启用 Pages 时自动创建，别让人再去 Settings 里点一遍。
+          # 2026-12-06 首次部署就是这里报 "Get Pages site failed. Not Found"：站点从未启用过，
+          # 工作流的 pages: write 权限够用，缺的只是「把 Pages 源设成 GitHub Actions」这一步。
+          enablement: true
 
       - name: 打包站点
         uses: actions/upload-pages-artifact@v3
