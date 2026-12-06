@@ -22,7 +22,7 @@
     <string name="console_run">執行</string>
     <string name="console_running">執行中…</string>
     <string name="console_hint_note">命令由 App 直接執行，容器裡沒有 docker 命令。輸入 help 檢視可用命令。</string>
-    <string name="console_banner">DualTerm 容器管理主控台（docker 子集）\n容器裡沒有 docker 命令，所有管理操作都在這裡完成。\n輸入 help 查看命令，輸入 clear 清除畫面，exit 關閉主控台。\n\n</string>
+    <string name="console_banner">DualTerm 容器管理主控台（docker 子集）\n容器裡沒有 docker 命令，所有管理操作都在這裡完成。\n輸入 help 檢視命令，輸入 clear 清除畫面，exit 關閉主控台。\n\n</string>
     <string name="console_error_prefix">錯誤：</string>
     <!-- 容器管理：重建與換映像 -->
     <string name="container_busy_recreate">容器正在執行，先退出該會話再重建。</string>

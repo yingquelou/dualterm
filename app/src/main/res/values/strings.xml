@@ -43,13 +43,13 @@
     <string name="container_swap_failed">Could not replace the root filesystem: %1$s (%2$s)</string>
     <string name="container_reimage_pick_title">Switch image: %1$s</string>
     <string name="container_reimage_confirm_title">Switch %1$s to %2$s</string>
-    <string name="container_reimage_confirm_body">The whole rootfs is replaced with this image%1$s.\n\nKept: the working directory (/root), bind mounts, the container itself and its name.\nLost: software you installed, configuration you edited, anything written under /usr or /etc.\nThe start command resets to the default login shell — the old one may not exist in the new image.\n\nThis is not an upgrade. To upgrade in place, run apk upgrade or apt upgrade inside the container.</string>
+    <string name="container_reimage_confirm_body">The whole rootfs is replaced with this image %1$s.\n\nKept: the working directory (/root), bind mounts, the container itself and its name.\nLost: software you installed, configuration you edited, anything written under /usr or /etc.\nThe start command resets to the default login shell — the old one may not exist in the new image.\n\nThis is not an upgrade. To upgrade in place, run apk upgrade or apt upgrade inside the container.</string>
     <string name="container_reimage_done">Image switched: %1$s → %2$s</string>
     <string name="container_reimage_need_another">Only this image exists. Pull another one first.</string>
     <string name="container_reimage_no_images">No images yet. Pull one first.</string>
     <string name="container_reimage_failed_title">Image switch failed</string>
     <string name="container_missing">No such container: %1$s</string>
-    <string name="container_reimage_size_note"> (about %1$s)</string>
+    <string name="container_reimage_size_note">(about %1$s)</string>
     <string name="container_reimage_progress">Switching image %1$s → %2$s …</string>
     <string name="container_reimage_confirm_button">Switch</string>
     <string name="button_cancel">Cancel</string>

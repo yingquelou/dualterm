@@ -21,7 +21,7 @@
     <string name="console_close">关闭</string>
     <string name="console_run">执行</string>
     <string name="console_running">执行中…</string>
-    <string name="console_hint_note">命令由 App 直接执行，容器里没有 docker 命令。输入 help 看可用命令。</string>
+    <string name="console_hint_note">命令由 App 直接执行，容器里没有 docker 命令。输入 help 查看可用命令。</string>
     <string name="console_banner">DualTerm 容器管理控制台（docker 子集）\n容器里没有 docker 命令，所有管理操作都在这里完成。\n输入 help 看命令，输入 clear 清屏，exit 关闭控制台。\n\n</string>
     <string name="console_error_prefix">错误：</string>
     <!-- 容器管理：重建与换镜像 -->
