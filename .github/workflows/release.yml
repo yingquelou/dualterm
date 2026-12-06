@@ -80,10 +80,14 @@ jobs:
 
       # 运行时二进制不入库（见 .gitignore），CI 必须自己拉一遍，
       # 否则打出来的包能装、但容器模式一进就提示缺运行时。
-      - name: 准备容器运行时（三个 ABI）
+      #
+      # 只拉正式包里会装的两个 ABI：正式包不含 x86_64（只服务模拟器，
+      # 由 debug 旁路包带着，见 app/build.gradle 的 onVariants）。多拉一份
+      # 白等几十秒，还会让「包里该有什么」与「准备了什么」两套说法打架。
+      - name: 准备容器运行时（两个 ABI）
         run: |
           chmod +x scripts/fetch-runtime.sh
-          for abi in arm64-v8a armeabi-v7a x86_64; do
+          for abi in arm64-v8a armeabi-v7a; do
             echo "::group::fetch-runtime $abi"
             bash scripts/fetch-runtime.sh "$abi"
             echo "::endgroup::"
@@ -131,12 +135,25 @@ jobs:
           bash tools/check-zero-deps.sh
           APK="app/build/outputs/apk/release/app-release.apk"
           [ -f "$APK" ] || { echo "没有产出 app-release.apk"; exit 1; }
-          # 三个 ABI 的 proot 运行时必须都在包里，否则容器模式在对应设备上直接不可用
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            unzip -l "$APK" | grep -q "lib/$abi/libproot.so" \
+          # 两个真机 ABI 的 proot 运行时必须都在包里，否则容器模式在对应设备上直接不可用。
+          # 只查不装 x86_64 是故意的：正式包排除它（app/build.gradle 的 onVariants），
+          # 这里若还要求它，等于每次发版都红。
+          #
+          # 清单先落到文件再 grep：`unzip -l | grep -q` 在 grep 命中后提前关管道，
+          # unzip 拿到 SIGPIPE 退 141，pipefail 下整条管道被判失败——正向检查误报成「缺」，
+          # 反向检查干脆静默放过。
+          unzip -l "$APK" > "$RUNNER_TEMP/apk-list.txt"
+          for abi in arm64-v8a armeabi-v7a; do
+            grep -q "lib/$abi/libproot.so" "$RUNNER_TEMP/apk-list.txt" \
               || { echo "APK 缺少 lib/$abi/libproot.so"; exit 1; }
             echo "OK  lib/$abi/libproot.so"
           done
+          # 反过来也钉一下：正式包里不该出现 x86_64（那 146KB 只有模拟器用得上）
+          if grep -q "lib/x86_64/" "$RUNNER_TEMP/apk-list.txt"; then
+            echo "::error::正式包里出现了 lib/x86_64——检查 app/build.gradle 的 onVariants 是否被删"
+            exit 1
+          fi
+          echo "OK  正式包不含 x86_64"
           # rootfs pack 不再进包（体积优化，2026-11）：镜像由应用内 docker pull / 导入 tar 获得
           #
           # 体积门禁按账本核对，不是一刀切的上限（docs/dev/scope.md 第三节第 3 条）：
@@ -185,7 +202,7 @@ jobs:
             echo "**DualTerm ${VERSION}**（versionCode ${CODE}）"
             echo
             echo "- 系统要求：Android 8.0+（minSdk 26）"
-            echo "- 架构：arm64-v8a / armeabi-v7a / x86_64（三套 proot 运行时都打进包里）"
+            echo "- 架构：arm64-v8a / armeabi-v7a（两套 proot 运行时都打进包里；x86_64 只服务模拟器，不随正式包分发）"
             echo "- 容器镜像不随包分发：首次进容器模式按引导拉取 Alpine 镜像，或导入 docker save / export 的 tar"
             echo "- 文件：\`dualterm-${VERSION}.apk\`、\`SHA256SUMS\`、\`BUILDINFO.txt\`；校验用 \`sha256sum -c SHA256SUMS\`"
             echo

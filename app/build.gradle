@@ -93,6 +93,21 @@ android {
     }
 }
 
+// x86_64 的 proot 四件套只服务模拟器取证，真机全是 arm64 / armv7：正式包不装它
+// （三件套 + libptyterm 约 146KB，占 release 的四分之一）。需要时用 debug 旁路包
+// 在模拟器上验容器，两者装的是不同的包，互不影响。
+//
+// 为什么按变体做而不是在 defaultConfig 里砍：defaultConfig 的 abiFilters 同时喂给
+// debug 与 release，砍下去模拟器就没有容器可验；而 buildType 里的 ndk.abiFilters
+// 只影响 native 构建目标，管不住 src/main/jniLibs 里的预编译 .so 与已构建的
+// libptyterm，试过，x86_64 仍然进包。onVariants 的 excludes 是打包层的最后一关，
+// jniLibs 与 CMake 产物一起过滤得掉。
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.excludes.add("lib/x86_64/**")
+    }
+}
+
 dependencies {
     // 故意留空：整个 App 只用 Framework API。
     //

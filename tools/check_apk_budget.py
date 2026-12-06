@@ -32,6 +32,11 @@ DEFAULT_APK = os.path.join("app", "build", "outputs", "apk", "release", "app-rel
 # 否则说明有人只改了 total 或只改了某一桶，账本内部对不上。
 OVERHEAD_LIMIT = 32 * 1024
 
+# 构建抖动带：同一份源码重建，桶大小会差几个到几百字节（R8 重排常量池、资源对齐、
+# 版本号注入改 manifest 字符串池）。实测过一次 meta 从 7,617 变 7,618——差 1 字节
+# 就红，那是「卡数字」不是「讲道理」。所以每桶留 512 字节的抖动带，超出才算增长。
+NOISE_BYTES = 512
+
 
 def bucket_of(name):
     """把一个 zip 条目归到桶。桶名要稳定：账本是按桶逐行对账的。"""
@@ -167,12 +172,23 @@ def main(argv):
     buckets_failed = False
     for name in sorted(actual):
         got = actual[name]
-        want = budgets.get(name, (0, ""))[0]
-        if got > want:
+        # 账本里没有的桶一律失败，连抖动带都不给：桶的存在本身就是「这一桶该有钱」
+        # 的声明，凭空冒出一类内容等于没人认领的账。哪怕只有几十字节——那说明有人
+        # 往包里加了账本没覆盖的东西（如某个 ABI 的 so 又被打回来了），该先补账。
+        if name not in budgets:
             failed = buckets_failed = True
             detail = "、".join("%s(%s)" % (fn, fmt(sz)) for sz, fn in biggest.get(name, []))
-            print("::error::桶 %s 超预算 %s 字节（%s > %s）。桶里最大的是：%s"
-                  % (name, fmt(got - want), fmt(got), fmt(want), detail))
+            print("::error::桶 %s 不在账本里（%s）。包里出现了账本没记的一类内容，"
+                  "先在 %s 补一行：预算 + 一句依据。桶里最大的是：%s"
+                  % (name, fmt(got), BUDGET_FILE, detail))
+            continue
+        want = budgets[name][0]
+        if got > want + NOISE_BYTES:
+            failed = buckets_failed = True
+            detail = "、".join("%s(%s)" % (fn, fmt(sz)) for sz, fn in biggest.get(name, []))
+            print("::error::桶 %s 超预算 %s 字节（%s > %s，已扣掉 %s 字节抖动带）。"
+                  "桶里最大的是：%s"
+                  % (name, fmt(got - want), fmt(got), fmt(want), fmt(NOISE_BYTES), detail))
             print("         要么把它压下去，要么在 %s 里调高这一桶的预算，"
                   "并在提交信息里写明这 %s 字节是什么。" % (BUDGET_FILE, fmt(got - want)))
 
