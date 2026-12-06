@@ -2956,8 +2956,8 @@ public class MainActivity extends Activity
         }
         new AlertDialog.Builder(this)
                 .setTitle("重建容器 " + name)
-                .setMessage("会用镜像重新物化一份干净的 rootfs。容器里装过的软件会全部丢失；"
-                        + "镜像和宿主绑定目录不受影响。")
+                .setMessage("会用原镜像重新物化一份干净的 rootfs，工作目录（/root）保留。"
+                        + "容器里装过的软件会全部丢失；镜像和宿主绑定目录不受影响。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确定重建", new android.content.DialogInterface.OnClickListener() {
                     @Override

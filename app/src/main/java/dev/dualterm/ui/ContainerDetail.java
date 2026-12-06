@@ -35,9 +35,13 @@ import dev.dualterm.container.Volumes;
  * 被占用」变成打开属性页就能看见的事实。
  *
  * <h2>只读与可写分区</h2>
- * 属性页上的内容不是一类：名称、来源镜像、创建时间这些是事实，改不了；启动方式、
- * 绑定目录这些是这个容器自己的设定，能改。混在一起列会让人逐个去点、逐个失败。
+ * 属性页上的内容不是一类：名称与创建时间是事实，改不了；启动方式、绑定目录、
+ * 来源镜像这些是这个容器自己的设定，能改。混在一起列会让人逐个去点、逐个失败。
  * 所以分成「只读」与「可写」两段，可写的行带「修改 ›」，点一行就进对应的编辑器。
+ *
+ * <p>「来源镜像」放进可写段是有意的：换镜像换的是<b>一整块 rootfs</b>（只保留 `home/`
+ * 与挂载），不是升级。把它继续摆在只读段里假装不可改，不如让用户点进去，由确认框
+ * 把「装的包和改过的配置都会消失」写清。
  *
  * <p>改动一律走 {@code PendingRestart} 登记，不在这里擅自重启会话——属性页是
  * 「看和改」的地方，重启的时机由用户在菜单里决定。
@@ -60,6 +64,14 @@ public final class ContainerDetail {
 
         /** 登记一项「已保存、待重启才生效」的改动（同时刷新状态行）。 */
         void markPending(String scope, String label);
+
+        /**
+         * 换来源镜像：选镜像、二次确认、替换 rootfs 全由宿主负责。
+         *
+         * @param onDone 换成功后在 UI 线程回调（属性页要整页重建——登录 shell、镜像
+         *               声明的启动命令都从 rootfs 推出来的，换完就不是原来那份了）
+         */
+        void reimage(Containers.Item item, Runnable onDone);
 
         void newFrom(Containers.Image image);
 
@@ -87,6 +99,9 @@ public final class ContainerDetail {
     private TextView startRow;
     /** 「绑定目录」那一行的值控件：对话框增删后就地回写。 */
     private TextView volumesRow;
+    /** 换镜像成功后要整页重建：记住构造参数，不必再向宿主多要一个入口。 */
+    private Executor bg;
+    private Actions actions;
 
     private ContainerDetail(Activity activity) {
         this.activity = activity;
@@ -136,6 +151,8 @@ public final class ContainerDetail {
     }
 
     private void buildContainer(final Containers.Item item, Executor bg, final Actions actions) {
+        this.bg = bg;
+        this.actions = actions;
         final File rootfs = new File(new File(Containers.containersDir(activity), item.name),
                 "rootfs");
         title.setText(item.name);
@@ -143,7 +160,6 @@ public final class ContainerDetail {
         section("只读");
         add("类型", "容器（从镜像物化，自带可写 rootfs）");
         add("状态", item.isRunning() ? "运行中" : "已停止");
-        add("来源镜像", item.image);
         add("创建时间", TIME.format(time(item.createdAt)));
         final TextView sizeValue = add("rootfs 占用", "计算中…");
         add("存储路径", rootfs.getAbsolutePath());
@@ -173,6 +189,21 @@ public final class ContainerDetail {
 
         /* ---------- 可写 ---------- */
         section("可写");
+
+        addEditable("来源镜像", item.image, () ->
+                actions.reimage(item, new Runnable() {
+                    @Override
+                    public void run() {
+                        // rootfs 换了，登录 shell、镜像声明的启动命令都跟着变，
+                        // 就地刷新这一行等于留下一半旧事实
+                        Containers.Item fresh = Containers.find(activity, item.name);
+                        dismiss();
+                        if (fresh != null) {
+                            showContainer(activity, fresh, ContainerDetail.this.bg,
+                                    ContainerDetail.this.actions);
+                        }
+                    }
+                }));
 
         final StartConfig cfg = Containers.startConfig(activity, item.name);
         // 值要能被「保存后回写」：用字段而不是局部变量，否则初始化式里的匿名类

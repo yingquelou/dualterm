@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 
+import dev.dualterm.R;
 import dev.dualterm.container.ContainerBootstrap;
 import dev.dualterm.container.ContainerRuntime;
 import dev.dualterm.container.Containers;
@@ -458,6 +459,11 @@ public final class ContainerDialogs {
                     }
 
                     @Override
+                    public void reimage(Containers.Item it, Runnable onDone) {
+                        pickImageToReimage(it, onDone);
+                    }
+
+                    @Override
                     public void newFrom(Containers.Image image) {
                         askContainerName(image);
                     }
@@ -489,6 +495,10 @@ public final class ContainerDialogs {
 
             @Override
             public void markPending(String scope, String label) {
+            }
+
+            @Override
+            public void reimage(Containers.Item item, Runnable onDone) {
             }
 
             @Override
@@ -530,8 +540,109 @@ public final class ContainerDialogs {
                 .show();
     }
 
-    private void chooseImageForNewContainer() {
+    /**
+     * 换来源镜像：排除「它现在用的这个」，选中后二次确认。
+     *
+     * <p>确认框必须把「换盘」写死。用户很容易把「换镜像」理解成「升级」，而实际是
+     * 整块 rootfs 换掉——装的包、改过的 `/etc`、写进 `/usr` 的东西都会消失，留下的
+     * 只有 `/root`（容器目录里的 `home/`）与绑定目录。这段话说在动手之前，比事后
+     * 解释「你的配置去哪儿了」便宜得多。
+     */
+    private void pickImageToReimage(final Containers.Item item, final Runnable onDone) {
+        final Context ctx = host.context();
         refreshImageSizesAsync();
+        final List<Containers.Image> all = Containers.images(ctx);
+        final List<Containers.Image> images = new ArrayList<>();
+        for (Containers.Image img : all) {
+            if (!img.name.equals(item.image)) {
+                images.add(img); // 换成它正在用的镜像没有意义
+            }
+        }
+        if (images.isEmpty()) {
+            host.toast(ctx.getString(all.isEmpty()
+                    ? R.string.container_reimage_no_images
+                    : R.string.container_reimage_need_another));
+            return;
+        }
+        String[] names = new String[images.size()];
+        for (int i = 0; i < images.size(); i++) {
+            long sz = Containers.cachedImageSize(ctx, images.get(i).name);
+            names[i] = images.get(i).name + "   " + (sz < 0 ? "…" : Containers.humanSize(sz));
+        }
+        new AlertDialog.Builder(ctx)
+                .setTitle(ctx.getString(R.string.container_reimage_pick_title, item.name))
+                .setItems(names, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        confirmReimage(item, images.get(which), onDone);
+                    }
+                })
+                .setNegativeButton(R.string.button_cancel, null)
+                .show();
+    }
+
+    private void confirmReimage(final Containers.Item item, final Containers.Image image,
+                                final Runnable onDone) {
+        final Context ctx = host.context();
+        long sz = Containers.cachedImageSize(ctx, image.name);
+        String sizeNote = sz < 0 ? ""
+                : ctx.getString(R.string.container_reimage_size_note, Containers.humanSize(sz));
+        new AlertDialog.Builder(ctx)
+                .setTitle(ctx.getString(R.string.container_reimage_confirm_title,
+                        item.name, image.name))
+                .setMessage(ctx.getString(R.string.container_reimage_confirm_body, sizeNote))
+                .setNegativeButton(R.string.button_cancel, null)
+                .setPositiveButton(R.string.container_reimage_confirm_button,
+                        new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        reimageAsync(item, image.name, onDone);
+                    }
+                })
+                .show();
+    }
+
+    private void reimageAsync(final Containers.Item item, final String image,
+                              final Runnable onDone) {
+        host.showProgress(host.context().getString(R.string.container_reimage_progress,
+                item.name, image));
+        final Context app = host.appContext();
+        host.background().execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Containers.reimage(app, item.name, image);
+                    host.runOnUi(new Runnable() {
+                        @Override
+                        public void run() {
+                            host.hideProgress();
+                            host.toast(host.context().getString(
+                                    R.string.container_reimage_done, item.name, image));
+                            if (sheet != null) {
+                                sheet.reloadIfShowing();
+                            }
+                            if (onDone != null) {
+                                onDone.run(); // 属性页整页重建（shell / 启动命令都变了）
+                            } else {
+                                host.updateStatus(null);
+                            }
+                        }
+                    });
+                } catch (final Exception e) {
+                    host.runOnUi(new Runnable() {
+                        @Override
+                        public void run() {
+                            host.hideProgress();
+                            host.showError(host.context().getString(
+                                    R.string.container_reimage_failed_title), describe(e));
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    private void chooseImageForNewContainer() {        refreshImageSizesAsync();
         final Context ctx = host.context();
         final List<Containers.Image> images = Containers.images(ctx);
         if (images.isEmpty()) {

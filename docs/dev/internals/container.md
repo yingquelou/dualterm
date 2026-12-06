@@ -169,16 +169,49 @@ shell 域（`/data/local/tmp`）也被拒——是域级策略而非目录/文�
 | 镜像标签 / 声明端口 / 声明运行用户 | 同上，`ImageConfig.labels / exposed / user`；只展示不执行，每行都写出「本应用不用它」，标签最多铺 10 行 |
 | 架构 | `ImageImporter.detectArch` + `Containers.archProblem`（不一致时把「会 SIGBUS」写出来） |
 | 绑定条数 | `Volumes.list(ctx, name)` 与 `Volumes.list(ctx)` 现读，对话框关闭后回写这一行 |
+| 来源镜像 | 注册表里的 `image` 字段；可写——点它进「换镜像」，见下节 |
 
 只读 / 可写是按「这个值属不属于用户设定」分的，不是按「能不能改代码实现」：
 镜像是只读模板，所以它的「可写」段只写一句事实而不是留空；容器改名要动目录、
-注册表与 tab 绑定，属迁移而非字段编辑，暂不做（见 limitations）。
+注册表与 tab 绑定，属迁移而非字段编辑，暂不做（理由与将来的轻量路线见
+[decisions 第 35 节](../decisions/2026-12.md)）；来源镜像可以换——它保留名字与其余
+7 个键，只替换 rootfs。
 
 **列表的「运行中 / 已停止」只在两处翻转**：会话起来的成功回调
 （`MainActivity.startContainer`）与 `syncContainerRunning`（判该容器已无存活会话）。
 两处都顺手 `ContainerDialogs.reloadContainerSheet()`——容器列表是压在属性页下面的另一个
 窗口，上面关掉它并不会让它重读一次数据，不刷新就会出现「明明在跑却写着已停止」
 （在属性页点「启动并切换」时必现）。
+
+## rootfs 替换：重建与换镜像
+
+「重建」与「换镜像」是同一个操作的两个入口，共用 `RootfsSwap`：
+
+| 入口 | 换成什么 | 保留 | 清掉 |
+|---|---|---|---|
+| 重建容器（菜单） | 原镜像的干净副本 | `/root`、绑定、启动配置、端口 | rootfs 内的一切 |
+| 换来源镜像（属性页「来源镜像」） | 另一个镜像 | `/root`、绑定、端口、名字 | rootfs 内的一切，**外加启动配置** |
+
+顺序是**先建后换**：新内容落在 `rootfs.new` → 校验 `isRootfs` → `Fill`（写 DNS、
+建 `/root /tmp /dev /proc /sys /var/run`）→ 旧的 rename 成 `rootfs.old` → 新的
+rename 成 `rootfs` → 删旧的。两次 rename 之间 rootfs 会短暂不存在，
+`ensureBootstrap` 每次启动调 `RootfsSwap.recover` 兜底（先扶正 new，再回滚 old）。
+
+几条容易踩的：
+
+- **不能先删后建**。重新物化是最费空间的操作，中途 ENOSPC 或被系统杀掉就只剩一个
+  没有 rootfs 的壳；先建后换失败时旧内容原样无损。
+- **不能删整个容器目录**。`home/`（挂到 `/root`）与 `rootfs` 是兄弟目录，删父目录就
+  把工作目录一起删了，而它在 app 私有空间，用户拿不回来。
+- **`copyTree` 对不存在的源是静默 return 的**（它要容忍 rootfs 内的绝对断链），所以
+  必须用 `isRootfs` 兜一道完整性校验，否则「镜像目录没了」会静默换上一块空盘。
+- **运行中拒绝**。目录被换掉后，运行中 proot 的 fd 仍指向旧 inode，新建文件写进一个
+  已无路径的目录——看着在跑，数据写丢。
+- 换镜像要清启动配置：旧命令在新镜像里可能不存在；登录 shell 由新镜像的
+  `/etc/passwd` 重新推。
+
+这个类之所以独立成 `RootfsSwap`（而不是塞进 `Containers`）：它是纯文件操作、不碰
+Context，桌面回归能直接测「成功替换 / 源缺失回滚 / 扶正 / 回滚 / 残留清理」五种形态。
 
 ## 容器内为什么不提供 docker 命令
 

@@ -1,5 +1,7 @@
+import dev.dualterm.container.Containers;
 import dev.dualterm.container.ImageConfig;
 import dev.dualterm.container.LaunchCommand;
+import dev.dualterm.container.RootfsSwap;
 import dev.dualterm.container.StartConfig;
 import dev.dualterm.container.Tz;
 import dev.dualterm.container.Volumes;
@@ -34,6 +36,7 @@ public class CfgTest {
         testImageConfigRoundTrip();
         testPasteEntry();
         testVolumeMerge();
+        testRootfsSwap();
         testPendingRestart();
 
         System.out.println("----");
@@ -274,6 +277,107 @@ public class CfgTest {
         ok("空容器内路径按宿主同名算",
                 "/sdcard".equals(Volumes.target(new String[]{"/sdcard", ""})));
         eq("无专属时全局原样", 2, Volumes.merge(global, new ArrayList<String[]>()).size());
+    }
+
+    /* -------------------- rootfs 替换 -------------------- */
+
+    /**
+     * 换镜像是「换一块盘」，重建是「同一块盘擦干净」——两者共用 RootfsSwap。
+     * 这里钉四件在真机上很贵的事：
+     * 1) 新内容生效、旧内容消失；
+     * 2) **home 不被连坐**（此前 recreate 删整个容器目录，用户的 /root 一起没了）；
+     * 3) 中途失败（源缺失 / ENOSPC）时旧 rootfs 完好；
+     * 4) 两次 rename 之间被杀，下次启动能把 rootfs.new 扶正或把 rootfs.old 回滚。
+     */
+    static void testRootfsSwap() throws Exception {
+        File base = java.nio.file.Files.createTempDirectory("dt-swap").toFile();
+        File guard = new File(base, "containers");
+
+        // ① 正常替换
+        File c1 = new File(guard, "c1");
+        mkdirs(new File(c1, "rootfs/etc"));
+        write(new File(c1, "rootfs/etc/marker.txt"), "old");
+        mkdirs(new File(c1, "home"));
+        write(new File(c1, "home/project.txt"), "mine");
+        File image = new File(base, "images/alpine-3.20/rootfs");
+        mkdirs(new File(image, "etc"));
+        write(new File(image, "etc/alpine-release"), "3.20");
+
+        RootfsSwap.swap(c1, image, guard, new RootfsSwap.Fill() {
+            @Override
+            public void apply(File rootfs) {
+                write(new File(rootfs, "etc/resolv.conf"), "dns");
+            }
+        });
+        eq("新 rootfs 生效", "3.20", read(new File(c1, "rootfs/etc/alpine-release")));
+        ok("旧内容消失", !new File(c1, "rootfs/etc/marker.txt").exists());
+        eq("Fill 作用在新内容上", "dns", read(new File(c1, "rootfs/etc/resolv.conf")));
+        ok("home 不被连坐", new File(c1, "home/project.txt").isFile());
+        ok("中间产物已清理",
+                !new File(c1, "rootfs.new").exists() && !new File(c1, "rootfs.old").exists());
+
+        // ② 源缺失：必须原样回滚，且不留半份 new
+        File c2 = new File(guard, "c2");
+        mkdirs(new File(c2, "rootfs/etc"));
+        write(new File(c2, "rootfs/etc/keep.txt"), "keep");
+        mkdirs(new File(c2, "home"));
+        write(new File(c2, "home/p.txt"), "p");
+        boolean threw = false;
+        try {
+            RootfsSwap.swap(c2, new File(base, "images/missing/rootfs"), guard, null);
+        } catch (java.io.IOException e) {
+            threw = true;
+        }
+        ok("源缺失时抛错", threw);
+        eq("旧 rootfs 原样保留", "keep", read(new File(c2, "rootfs/etc/keep.txt")));
+        ok("失败时 home 也没动", new File(c2, "home/p.txt").isFile());
+        ok("失败时不留 rootfs.new", !new File(c2, "rootfs.new").exists());
+
+        // ③ 中断在两次 rename 之间：只剩 rootfs.new
+        File c3 = new File(guard, "c3");
+        mkdirs(new File(c3, "rootfs.new/bin"));
+        ok("扶正 rootfs.new", RootfsSwap.recover(c3, guard));
+        ok("rootfs 由 new 就位", new File(c3, "rootfs/bin").isDirectory());
+        ok("扶正后没有残留 new", !new File(c3, "rootfs.new").exists());
+
+        // ④ 中断更早一步：只剩 rootfs.old
+        File c4 = new File(guard, "c4");
+        mkdirs(new File(c4, "rootfs.old/etc"));
+        ok("回滚 rootfs.old", RootfsSwap.recover(c4, guard));
+        ok("rootfs 由 old 恢复", new File(c4, "rootfs/etc").isDirectory());
+
+        // ⑤ rootfs 正常 + 有个没清干净的 new：不扶正，只清理
+        File c5 = new File(guard, "c5");
+        mkdirs(new File(c5, "rootfs/etc"));
+        mkdirs(new File(c5, "rootfs.new/etc"));
+        ok("rootfs 在时不误扶正", !RootfsSwap.recover(c5, guard));
+        eq("现场 rootfs 保持不变", true, new File(c5, "rootfs/etc").isDirectory());
+        ok("残留 new 被清掉", !new File(c5, "rootfs.new").exists());
+
+        Containers.deleteRecursive(base, base);
+    }
+
+    private static void mkdirs(File d) {
+        //noinspection ResultOfMethodCallIgnored
+        d.mkdirs();
+    }
+
+    private static String read(File f) {
+        try {
+            return new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void write(File f, String text) {
+        try {
+            //noinspection ResultOfMethodCallIgnored
+            f.getParentFile().mkdirs();
+            java.nio.file.Files.write(f.toPath(), text.getBytes("UTF-8"));
+        } catch (Exception ignored) {
+            // 测试里写不进去，后面的断言自然会红
+        }
     }
 
     /* -------------------- 待生效登记 -------------------- */

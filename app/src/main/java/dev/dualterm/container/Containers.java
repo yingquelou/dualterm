@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import dev.dualterm.R;
 import dev.dualterm.util.Fs;
 
 /**
@@ -232,7 +233,7 @@ public final class Containers {
     }
 
     /** 目录里像不像一个根文件系统（bin/usr/etc 任一存在即可，避免把 debian 这类 /bin 是链接的镜像漏掉）。 */
-    private static boolean isRootfs(File rootfs) {
+    public static boolean isRootfs(File rootfs) {
         return new File(rootfs, "bin").isDirectory()
                 || new File(rootfs, "usr").isDirectory()
                 || new File(rootfs, "etc").isDirectory();
@@ -450,16 +451,12 @@ public final class Containers {
         if (dir.exists()) {
             deleteRecursive(dir, containersDir(ctx));
         }
+        // 新建时 dir 还不存在，按父目录问空间
+        ensureSpace(ctx, containersDir(ctx), sizeOf(ctx, img));
         Fs.ensureDir(rootfs);
         copyTree(img.rootfs, rootfs);
         Fs.ensureDir(new File(dir, "home"));
-
-        // 容器自己的 resolv.conf（镜像是只读模板，不能指望它带着 DNS 配置）
-        writeText(new File(rootfs, "etc/resolv.conf"), DNS_CONF);
-        for (String d : new String[]{"root", "tmp", "dev", "proc", "sys", "var/run"}) {
-            Fs.ensureDir(new File(rootfs, d));
-        }
-        stripLegacyDockerShim(rootfs);
+        fillRuntimeDirs(rootfs);
 
         List<Item> list = items(ctx);
         list.add(new Item(candidate, img.name, System.currentTimeMillis() / 1000));
@@ -467,23 +464,115 @@ public final class Containers {
         return find(ctx, candidate);
     }
 
-    /** 用原镜像重建容器：删掉可写 rootfs 再物化一份干净的（宿主绑定目录不受影响）。 */
+    /**
+     * 用原镜像重建容器：只把 rootfs 换成一份干净副本。
+     *
+     * <p>**home 与容器目录里的其他东西都不动**。此前这里是「删整个容器目录再 create」，
+     * 顺带把 `home/` 也删了——用户以为只是「重置系统」，实际连工作目录一起没了，
+     * 而那个目录在 app 私有空间，删掉就再也拿不回来。
+     */
     public static Item recreate(Context ctx, String name) throws IOException {
         Item item = find(ctx, name);
         if (item == null) {
             throw new IOException("容器不存在：" + name);
         }
-        String image = item.image;
-        deleteRecursive(item.dir(ctx), containersDir(ctx));
-        List<Item> list = items(ctx);
-        for (int i = 0; i < list.size(); i++) {
-            if (list.get(i).name.equals(name)) {
-                list.remove(i);
-                break;
-            }
+        if (item.isRunning()) {
+            throw new IOException(ctx.getString(R.string.container_busy_recreate));
         }
-        writeItems(ctx, list);
-        return create(ctx, name, image);
+        return swapIn(ctx, item, item.image);
+    }
+
+    /**
+     * 换来源镜像：id、名字、目录、`home/`、启动配置以外的设置全部保留，只替换 rootfs。
+     *
+     * <p>这是「换一块盘」不是「升级」：rootfs 里装的包、改过的 `/etc`、写进 `/usr`
+     * 的东西都会随旧 rootfs 一起丢弃，能留下的只有 `/root`（容器目录里的 `home/`）
+     * 与绑定目录。启动配置会一并清回默认登录 shell——它是按旧镜像写的命令，
+     * 新镜像里可能根本没有那个可执行文件，留着只会让容器「换完起不来」。
+     */
+    public static Item reimage(Context ctx, String name, String imageRef) throws IOException {
+        Item item = find(ctx, name);
+        if (item == null) {
+            throw new IOException(ctx.getString(R.string.container_missing, name));
+        }
+        if (item.isRunning()) {
+            throw new IOException(ctx.getString(R.string.container_busy_reimage));
+        }
+        Item out = swapIn(ctx, item, imageRef);
+        setStartConfig(ctx, item.name, null);
+        return out;
+    }
+
+    /** 校验镜像、预检空间、替换 rootfs、回写注册表的来源镜像。 */
+    private static Item swapIn(Context ctx, Item item, String imageRef) throws IOException {
+        Image img = findImage(ctx, imageRef);
+        if (img == null) {
+            throw new IOException(ctx.getString(R.string.container_image_missing, imageRef));
+        }
+        String bad = archProblem(img.rootfs);
+        if (bad != null) {
+            throw new IOException(ctx.getString(R.string.container_image_unusable,
+                    img.name, bad));
+        }
+        ensureSpace(ctx, item.dir(ctx), sizeOf(ctx, img));
+        try {
+            RootfsSwap.swap(item.dir(ctx), img.rootfs, containersDir(ctx),
+                    new RootfsSwap.Fill() {
+                        @Override
+                        public void apply(File rootfs) {
+                            fillRuntimeDirs(rootfs);
+                        }
+                    });
+        } catch (IOException e) {
+            // 底层消息是英文技术串（这个类不碰资源）；到这一层才翻成人话，
+            // 技术原因仍然带着，排查时不用去翻源码
+            throw new IOException(ctx.getString(R.string.container_swap_failed,
+                    img.name, String.valueOf(e.getMessage())), e);
+        }
+        if (!img.name.equals(item.image)) {
+            List<Item> list = items(ctx);
+            for (int i = 0; i < list.size(); i++) {
+                Item cur = list.get(i);
+                if (cur.name.equals(item.name)) {
+                    list.set(i, new Item(cur.name, img.name, cur.createdAt));
+                    break;
+                }
+            }
+            writeItems(ctx, list);
+        }
+        return find(ctx, item.name);
+    }
+
+    /** 物化后的收尾：DNS、proot 需要的绑定目录、旧版 shim 清理。create 与换 rootfs 共用。 */
+    private static void fillRuntimeDirs(File rootfs) {
+        // 容器自己的 resolv.conf（镜像是只读模板，不能指望它带着 DNS 配置）
+        writeText(new File(rootfs, "etc/resolv.conf"), DNS_CONF);
+        for (String d : new String[]{"root", "tmp", "dev", "proc", "sys", "var/run"}) {
+            Fs.ensureDir(new File(rootfs, d));
+        }
+        stripLegacyDockerShim(rootfs);
+    }
+
+    /** 镜像展开后的大小：优先用导入时缓存的那份，没有才数（递归数万文件，慢）。 */
+    private static long sizeOf(Context ctx, Image img) {
+        long cached = cachedImageSize(ctx, img.name);
+        return cached >= 0 ? cached : dirSize(img.rootfs);
+    }
+
+    /**
+     * 复制 rootfs 前先看空间。不预检也能正确（copy 抛异常时旧内容还在），
+     * 但会让用户等半天才看到「No space left」，且留下一堆待清理的 `rootfs.new`。
+     */
+    private static void ensureSpace(Context ctx, File under, long need) throws IOException {
+        if (need <= 0) {
+            return;
+        }
+        long free = new android.os.StatFs(under.getAbsolutePath()).getAvailableBytes();
+        long slack = 8L * 1024 * 1024;
+        if (free < need + slack) {
+            throw new IOException(ctx.getString(R.string.container_no_space,
+                    humanSize(need), humanSize(free)));
+        }
     }
 
     public static boolean remove(Context ctx, String name) {
@@ -687,6 +776,15 @@ public final class Containers {
                     deleteRecursive(old, ContainerBootstrap.containerDir(ctx));
                 }
                 registerImage(ctx, DEFAULT_IMAGE, target);
+            }
+        }
+
+        // 换 rootfs 只有一个微秒级的窗口：旧的被挪成 rootfs.old、新的还没改名成 rootfs。
+        // 正好在那儿被杀，就会留下一个没有 rootfs 的容器。扶正逻辑是纯文件的，
+        // 与 RootfsSwap.swap 配对，桌面回归里成对测。
+        for (Item item : new ArrayList<>(items(ctx))) {
+            if (RootfsSwap.recover(item.dir(ctx), containersDir(ctx))) {
+                report(progress, ctx.getString(R.string.container_swap_recover, item.name));
             }
         }
 

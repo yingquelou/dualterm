@@ -53,7 +53,7 @@ public final class ProotRuntime extends ContainerRuntime {
         File rootfs = item.rootfs(ctx);
         if (!Containers.existsInRootfs(rootfs, "bin/sh") && !Containers.existsInRootfs(rootfs, "bin/busybox")) {
             throw new IllegalStateException("容器 " + containerName + " 的根文件系统不完整（缺 /bin/sh）"
-                    + "\n可删除后重新创建：docker rm " + containerName);
+                    + "\n可重建 rootfs（/root 保留）：菜单 → 重建当前容器；属性页「来源镜像」可换一个");
         }
         // /usr/bin/env 没有可执行位时 proot 只会吐一句英文 "not executable"，
         // 用户不知道该怎么办。典型成因：老版本解包硬链接时丢过 x 位
@@ -62,8 +62,7 @@ public final class ProotRuntime extends ContainerRuntime {
         File env = new File(rootfs, "usr/bin/env");
         if (env.exists() && !env.canExecute()) {
             throw new IllegalStateException("容器 " + containerName + " 的 /usr/bin/env 没有可执行位，无法启动"
-                    + "\n先试重建（不影响镜像）：docker rm " + containerName
-                    + " && docker run --name " + containerName + " " + item.image
+                    + "\n先试重建（保留 /root，不影响镜像）：菜单 → 重建当前容器"
                     + "\n仍不行说明镜像本身缺位：docker rmi " + item.image
                     + " 后重新 pull / 导入");
         }
@@ -71,8 +70,7 @@ public final class ProotRuntime extends ContainerRuntime {
         if (archProblem != null) {
             // 架构不对时 proot 只会吐一个 SIGBUS，用户完全看不出是镜像拉错了
             throw new IllegalStateException("容器 " + containerName + " 无法启动：" + archProblem
-                    + "\n换一个镜像重建：docker rm " + containerName
-                    + " && docker run --name " + containerName + " alpine:3.20");
+                    + "\n在属性页「来源镜像」换一个镜像（/root 保留），或重建 rootfs");
         }
         File home = item.home(ctx);
         File tmp = ContainerBootstrap.tmpDir(ctx);

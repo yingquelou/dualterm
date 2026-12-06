@@ -17,7 +17,7 @@
 |---|---|---|
 | 零第三方依赖 | `bash tools/check-zero-deps.sh` | 「只取一两个类」让 APK 从 526KB 回到 1.9MB |
 | 文档链接与锚点 | `python3 tools/check_docs.py --verbose` | 拆分、改名后留下死链（2026-12 一次查出 8 处） |
-| 桌面回归八套 | `bash tools/run-desktop-tests.sh` | 逻辑回归；此前只在打 tag 时跑 |
+| 桌面回归八套 | `bash tools/run-desktop-tests.sh` | 逻辑回归；此前只在打 tag 时跑。`R` 由脚本按 `strings.xml` 生成桩（存储层的错误消息也要进资源，否则 i18n 门禁会红） |
 | 多语言基线 | `python3 tools/check_i18n.py` | 新写死一条中文界面文案；语言目录缺键（中文设备会显示英文且不报错）。规则见 [decisions 第 34 节](decisions/2026-12.md) |
 | APK 体积在账本内 | `python3 tools/check_apk_budget.py app/build/outputs/apk/release/app-release.apk` | 某一桶悄悄涨了没人说得清；账本在 `tools/apk-budget.tsv`，规则见 [scope.md](scope.md) 第三节第 3 条 |
 
@@ -89,7 +89,7 @@ udp / 范围 / IPv6 / 越界拒绝）与提示文案。
 （含引号、换行、制表符）、环境变量的合法性检查与注释跳过、`LaunchCommand` 的三层
 环境变量顺序与三种命令形态、`Tz` 的 POSIX 反号与「有 tzdata 用区名」分支、
 `ImageConfig` 的存取（含 LABEL / 声明端口 / 声明用户三项元信息的往返、CRLF 文件里 `\r` 的容忍，以及 shell-form 不拆词）。启动参数错了在真机上表现为「容器能起但
-行为不对」，排查一轮要几分钟，这里 100 条断言钉住。除启动配置与时区外，还覆盖
+行为不对」，排查一轮要几分钟，这里 117 条断言钉住。除启动配置与时区外，还覆盖
 `PasteSanitize.isMultilineBlock`（多行块 vs 单个回车）、`Volumes.merge`（专属覆盖同目标
 全局项、顺序）、`PendingRestart` 的编码/去重/作用域分类，以及 `appliesNow`（「应用并重启」
 在当前模式下吃哪几条、留哪几条）。

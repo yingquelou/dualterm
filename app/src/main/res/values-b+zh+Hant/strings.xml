@@ -24,4 +24,24 @@
     <string name="console_hint_note">命令由 App 直接執行，容器裡沒有 docker 命令。輸入 help 檢視可用命令。</string>
     <string name="console_banner">DualTerm 容器管理主控台（docker 子集）\n容器裡沒有 docker 命令，所有管理操作都在這裡完成。\n輸入 help 查看命令，輸入 clear 清除畫面，exit 關閉主控台。\n\n</string>
     <string name="console_error_prefix">錯誤：</string>
+    <!-- 容器管理：重建與換映像 -->
+    <string name="container_busy_recreate">容器正在執行，先退出該會話再重建。</string>
+    <string name="container_busy_reimage">容器正在執行，先退出該會話再換映像。</string>
+    <string name="container_image_missing">映像不存在：%1$s</string>
+    <string name="container_image_unusable">映像 %1$s 不能用：%2$s</string>
+    <string name="container_no_space">空間不足：需要約 %1$s，目前可用 %2$s（另留 8MB 餘量）。</string>
+    <string name="container_swap_failed">取代根檔案系統失敗：%1$s（%2$s）</string>
+    <string name="container_reimage_pick_title">換映像：%1$s</string>
+    <string name="container_reimage_confirm_title">把 %1$s 換成 %2$s</string>
+    <string name="container_reimage_confirm_body">rootfs 會整塊換成這個映像的內容%1$s。\n\n會保留：工作目錄（/root）、綁定目錄、容器本身與它的名字。\n會遺失：容器裡裝的軟體、改過的設定、寫進 /usr 與 /etc 的東西。\n啟動方式回到預設登入 shell——舊命令在新映像裡可能根本不存在。\n\n這不是升級。要原地升級，在容器裡用 apk upgrade / apt upgrade。</string>
+    <string name="container_reimage_done">已換映像：%1$s → %2$s</string>
+    <string name="container_reimage_need_another">只有這一個映像，先拉取另一個再換。</string>
+    <string name="container_reimage_no_images">還沒有映像，先拉取一個。</string>
+    <string name="container_reimage_failed_title">換映像失敗</string>
+    <string name="container_missing">容器不存在：%1$s</string>
+    <string name="container_reimage_size_note">（約 %1$s）</string>
+    <string name="container_reimage_progress">換映像 %1$s → %2$s …</string>
+    <string name="container_reimage_confirm_button">換映像</string>
+    <string name="button_cancel">取消</string>
+    <string name="container_swap_recover">完成上次中斷的 rootfs 替換：%1$s…</string>
 </resources>

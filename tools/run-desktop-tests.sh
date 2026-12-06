@@ -56,12 +56,31 @@ case "$(uname -s)" in
   *) SEP=':' ;;
 esac
 
+# 存储层会用字符串资源（错误消息要进 res/values 才过 i18n 门禁），而 R 是 AAPT
+# 生成的、源码里不存在——桌面回归因此需要一份桩。只生成键名，值不重要：
+# 这些类在这八套里只被编译、不被执行（真调 getString 需要 Context，测试不提供）。
+mkdir -p "$TMP_ARG/stub/dev/dualterm"
+{
+  echo 'package dev.dualterm;'
+  echo 'public final class R {'
+  echo '    public static final class string {'
+  grep -o 'name="[^"]*"' app/src/main/res/values/strings.xml \
+    | sed 's/name="//; s/"//' \
+    | awk '{ printf "        public static final int %s = %d;\n", $1, NR }'
+  echo '    }'
+  for c in layout id color drawable dimen style array bool integer plurals xml raw mipmap; do
+    echo "    public static final class $c {}"
+  done
+  echo '}'
+} > "$TMP_ARG/stub/dev/dualterm/R.java"
+
 # EmuTest 是纯 Java，其余七套需要 android.jar 只为类加载（桩方法不被调用）
 for t in EmuTest SecTest TarTest ImportTest PortsTest RegistryTest KbdTest CfgTest; do
   d="$TMP_ARG/$t"
   mkdir -p "$d"
   echo "== $t =="
-  javac -encoding UTF-8 -cp "$AJ" -sourcepath app/src/main/java \
+  javac -encoding UTF-8 -cp "$AJ" \
+        -sourcepath "app/src/main/java$SEP$TMP_ARG/stub" \
         -d "$d" "tools/$t.java"
   java -Dfile.encoding=UTF-8 -cp "$d$SEP$AJ" "$t"
 done

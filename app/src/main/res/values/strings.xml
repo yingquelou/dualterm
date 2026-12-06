@@ -34,4 +34,24 @@
     <string name="console_hint_note">Commands run inside the app, not through a docker binary in the container. Type help to list them.</string>
     <string name="console_banner">DualTerm container console (docker subset)\nNo docker binary lives in the container; every management action happens here.\nType help for commands, clear to wipe the screen, exit to close the console.\n\n</string>
     <string name="console_error_prefix">Error: </string>
+    <!-- 容器管理：重建与换镜像。换镜像换的是一整块 rootfs，文案必须把这点写死 -->
+    <string name="container_busy_recreate">This container is running. Exit its session before rebuilding.</string>
+    <string name="container_busy_reimage">This container is running. Exit its session before switching images.</string>
+    <string name="container_image_missing">No such image: %1$s</string>
+    <string name="container_image_unusable">Image %1$s cannot be used: %2$s</string>
+    <string name="container_no_space">Not enough space: about %1$s needed, %2$s available (8 MB headroom kept).</string>
+    <string name="container_swap_failed">Could not replace the root filesystem: %1$s (%2$s)</string>
+    <string name="container_reimage_pick_title">Switch image: %1$s</string>
+    <string name="container_reimage_confirm_title">Switch %1$s to %2$s</string>
+    <string name="container_reimage_confirm_body">The whole rootfs is replaced with this image%1$s.\n\nKept: the working directory (/root), bind mounts, the container itself and its name.\nLost: software you installed, configuration you edited, anything written under /usr or /etc.\nThe start command resets to the default login shell — the old one may not exist in the new image.\n\nThis is not an upgrade. To upgrade in place, run apk upgrade or apt upgrade inside the container.</string>
+    <string name="container_reimage_done">Image switched: %1$s → %2$s</string>
+    <string name="container_reimage_need_another">Only this image exists. Pull another one first.</string>
+    <string name="container_reimage_no_images">No images yet. Pull one first.</string>
+    <string name="container_reimage_failed_title">Image switch failed</string>
+    <string name="container_missing">No such container: %1$s</string>
+    <string name="container_reimage_size_note"> (about %1$s)</string>
+    <string name="container_reimage_progress">Switching image %1$s → %2$s …</string>
+    <string name="container_reimage_confirm_button">Switch</string>
+    <string name="button_cancel">Cancel</string>
+    <string name="container_swap_recover">Finished an interrupted rootfs swap: %1$s…</string>
 </resources>

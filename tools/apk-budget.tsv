@@ -18,10 +18,10 @@
 #   · 账本只记 Release。debug 旁路包不记账：它装着 x86_64 的 proot 给模拟器用，
 #     那是调试包该有多大的问题，不该跟正式包比。
 #
-total	424609	整包：各桶之和 415,661 + 打包开销 8,948（zip 目录、签名块、对齐）
+total	431465	整包：各桶之和 422,516 + 打包开销 8,949（zip 目录、签名块、对齐）
 lib/arm64-v8a	140808	proot 114,355 + talloc 14,970 + shmem 6,222 + ptyterm 3,968 + loader 1,293；真机主力 ABI，容器模式全靠它
 lib/armeabi-v7a	119724	同上五件（proot 98,344），32 位机型用；与 arm64 的 proot 由同一份源码编出
-dex	130863	全部 Java 代码（终端模拟、四种容器后端、自绘 UI），零依赖 + R8 后只剩一个 classes.dex；控制台骨架的文案搬进资源后降了 109
-res	12746	布局、颜色、字符串、矢量图标；R8 已做资源收缩，涨 91 是 activity_console 的 5 处文案搬进资源
-meta	10599	resources.arsc 8,980 + AndroidManifest 1,448 + version-control-info。arsc 涨的 2,972 是三套语言的字符串池（base 英文 + 简中 + 繁中，19 个键）：这笔买的是非中文用户能用，见 decisions 第 34 节
+dex	132603	全部 Java 代码（终端模拟、四种容器后端、自绘 UI），零依赖 + R8 后只剩一个 classes.dex；涨的 1,740 是 RootfsSwap（换 rootfs 的纯文件实现）+ 重建/换镜像/空间预检
+res	12749	布局、颜色、字符串、矢量图标；R8 已做资源收缩，本次 +3 在抖动带内
+meta	15711	resources.arsc 14,092 + AndroidManifest 1,448 + version-control-info。arsc 8,980 → 14,092 是字符串键 19 → 38（重建与换镜像的文案，三套语言各一份；含换镜像确认框那段把「换盘不是升级」写死的长句）：买的是换镜像时用户真的知道自己会丢什么，见 decisions 第 35 节
 assets	921	只有 runtime/README.txt；rootfs 已于 2026-11 移出包，这一桶本该一直这么小
