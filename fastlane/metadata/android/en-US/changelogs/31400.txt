@@ -1,3 +1,5 @@
-New: bind mounts can pick a host path with the Android system directory picker, plus shortcuts for Download, DCIM, Pictures and Documents.
-Improved: pull-image and add-mount dialogs show hints instead of pre-filled examples; container names and existing settings are still pre-filled.
-Fixed: an empty image name pulled alpine:latest and an empty host path closed the dialog, losing input; both now show a hint and stay open.
+New: system directory picker for bind mounts, plus common folder shortcuts.
+New: create-container walks containers → images → pull/import; a single option is never auto-selected.
+New: pull/import runs serially with cancel/retry and progress in the main window, panel and console.
+Improved: input hints replace examples; pending reminders clear by session start; status row uses whitespace.
+Fixed: empty inputs no longer pull alpine:latest or close dialogs; stalled downloads cancel immediately.
