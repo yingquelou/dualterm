@@ -56,6 +56,55 @@
         android:textColor="@color/text_dim"
         android:textSize="11sp" />
 
+    <!-- 镜像任务条：控制台也是拉取/导入入口，必须能就地看进度、取消、重试 -->
+    <LinearLayout
+        android:id="@+id/console_task_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/bar_bg_alt"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="12dp"
+        android:paddingRight="4dp"
+        android:paddingTop="3dp"
+        android:paddingBottom="3dp"
+        android:visibility="gone">
+
+        <ProgressBar
+            android:id="@+id/console_task_spinner"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:indeterminateTint="@color/accent" />
+
+        <TextView
+            android:id="@+id/console_task_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="8dp"
+            android:layout_weight="1"
+            android:ellipsize="middle"
+            android:singleLine="true"
+            android:textColor="@color/text_dim"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/console_task_cancel"
+            style="@style/TaskAction"
+            android:text="@string/task_cancel" />
+
+        <TextView
+            android:id="@+id/console_task_retry"
+            style="@style/TaskAction"
+            android:text="@string/task_retry"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/console_task_close"
+            style="@style/TaskAction"
+            android:text="@string/task_close"
+            android:visibility="gone" />
+    </LinearLayout>
+
     <ScrollView
         android:id="@+id/scroll"
         android:layout_width="match_parent"

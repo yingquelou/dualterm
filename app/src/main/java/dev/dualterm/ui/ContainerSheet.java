@@ -21,6 +21,7 @@ import java.util.Set;
 
 import dev.dualterm.R;
 import dev.dualterm.container.Containers;
+import dev.dualterm.container.ImageTasks;
 
 /**
  * 容器管理面板：镜像为父、容器为子的单列可展开列表。
@@ -74,6 +75,19 @@ public final class ContainerSheet {
     private LinearLayout listBox;
     private LinearLayout actionBar;
     private TextView emptyView;
+    private View taskRow;
+    private View taskSpinner;
+    private TextView taskText;
+    private TextView taskCancel;
+    private TextView taskRetry;
+    private TextView taskClose;
+    private long lastTaskNotified = -1;
+    private final ImageTasks.Observer taskObserver = new ImageTasks.Observer() {
+        @Override
+        public void onState(ImageTasks.State state) {
+            renderTask(state);
+        }
+    };
 
     // 一次读盘的结果：展开/折叠只重建视图，不再回表
     private List<Containers.Item> containers = new ArrayList<>();
@@ -99,6 +113,16 @@ public final class ContainerSheet {
         listBox = content.findViewById(R.id.sheet_list);
         emptyView = content.findViewById(R.id.sheet_empty);
         actionBar = content.findViewById(R.id.sheet_actions);
+        taskRow = content.findViewById(R.id.sheet_task_row);
+        taskSpinner = content.findViewById(R.id.sheet_task_spinner);
+        taskText = content.findViewById(R.id.sheet_task_text);
+        taskCancel = content.findViewById(R.id.sheet_task_cancel);
+        taskRetry = content.findViewById(R.id.sheet_task_retry);
+        taskClose = content.findViewById(R.id.sheet_task_close);
+        final ImageTasks tasks = ImageTasks.get(activity);
+        taskCancel.setOnClickListener(v -> tasks.cancel());
+        taskRetry.setOnClickListener(v -> tasks.retry());
+        taskClose.setOnClickListener(v -> tasks.dismiss());
 
         content.findViewById(R.id.sheet_done).setOnClickListener(v -> dismiss());
         content.findViewById(R.id.sheet_console).setOnClickListener(v -> {
@@ -110,8 +134,12 @@ public final class ContainerSheet {
         // 必须在 BottomPanel.show 之后：action() 取的是列表/操作栏的 Context，
         // 早于窗口创建时 dialog 还是 null（初版就栽在这儿）。
         dialog = BottomPanel.show(activity, content);
+        // 点面板外空白/返回键由 Dialog 自己收起，不会走 dismiss()：观察者必须
+        // 挂在窗口的 dismiss 上，否则已销毁的面板会一直被任务广播引用。
+        dialog.setOnDismissListener(d -> ImageTasks.get(activity).removeObserver(taskObserver));
         buildActions();
         reload();
+        ImageTasks.get(activity).addObserver(taskObserver);
     }
 
     /** 外部改动了容器 / 镜像（删除、新建、拉取完成）后重绘；已收起则忽略。 */
@@ -122,9 +150,37 @@ public final class ContainerSheet {
     }
 
     public void dismiss() {
+        ImageTasks.get(activity).removeObserver(taskObserver);
         if (dialog != null) {
             dialog.dismiss();
             dialog = null;
+        }
+    }
+
+    /** 镜像任务状态：面板里的拉取/导入入口必须能就地看到进度并取消/重试。 */
+    private void renderTask(ImageTasks.State state) {
+        // 观察者已移除但主线程还排着一条回调：面板已关就不要再碰它的视图
+        if (taskRow == null || dialog == null) {
+            return;
+        }
+        if (state == null) {
+            taskRow.setVisibility(View.GONE);
+            return;
+        }
+        taskRow.setVisibility(View.VISIBLE);
+        taskSpinner.setVisibility(state.running() ? View.VISIBLE : View.GONE);
+        taskText.setText(state.running()
+                ? state.title + " · " + state.message
+                : state.message);
+        taskCancel.setVisibility(state.phase == ImageTasks.Phase.RUNNING
+                ? View.VISIBLE : View.GONE);
+        taskRetry.setVisibility(state.canRetry() ? View.VISIBLE : View.GONE);
+        taskClose.setVisibility(state.running() ? View.GONE : View.VISIBLE);
+        if (!state.running() && state.id != lastTaskNotified) {
+            lastTaskNotified = state.id;
+            if (state.phase == ImageTasks.Phase.DONE) {
+                reload();
+            }
         }
     }
 

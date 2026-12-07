@@ -37,14 +37,28 @@ public final class PendingRestart {
     private PendingRestart() {
     }
 
-    /** 一条待生效的改动：作用范围 + 人话标签。 */
+    /**
+     * 一条待生效的改动：作用范围 + 人话标签 + 登记时刻。
+     *
+     * <p>{@code at} 是判断「这条改动还有没有必要挂着」的唯一依据：会话启动时记下
+     * 自己的启动时刻，比 {@code at} 早的会话读的是旧配置，晚的读的就是新配置。
+     * 旧版本写下的记录没有这个字段，读入时补成读入时刻——它的真实登记时间一定
+     * 早于读入，补成读入时刻是保守的一侧（不会把旧会话判成新会话）。
+     */
     public static final class Entry {
         public final String scope;
         public final String label;
+        /** 登记时刻（epoch 毫秒）；0 = 旧格式，{@link #list} 读入时会补上。 */
+        public final long at;
 
         public Entry(String scope, String label) {
+            this(scope, label, 0L);
+        }
+
+        public Entry(String scope, String label, long at) {
             this.scope = scope == null ? "" : scope;
             this.label = label == null ? "" : label;
+            this.at = at;
         }
 
         /** 范围里指向的对象名；本地与全局没有名字，返回空串。 */
@@ -65,6 +79,10 @@ public final class PendingRestart {
                     || (container != null && scope.equals(scopeOf(container)));
         }
 
+        /**
+         * 只比范围与标签：同一条改动再次登记时要替换旧记录而不是并列两条，
+         * 时刻不同不代表它们是两件事。
+         */
         @Override
         public boolean equals(Object o) {
             if (!(o instanceof Entry)) {
@@ -77,6 +95,22 @@ public final class PendingRestart {
         @Override
         public int hashCode() {
             return scope.hashCode() * 31 + label.hashCode();
+        }
+    }
+
+    /**
+     * 一条活会话：属于哪个容器 + 什么时候起的。
+     *
+     * <p>{@code container} 为空串表示本地 Shell。只有活会话参与判定——已经退出
+     * 的会话谈不上「还在用旧配置」。
+     */
+    public static final class Live {
+        public final String container;
+        public final long startedAt;
+
+        public Live(String container, long startedAt) {
+            this.container = container == null ? "" : container;
+            this.startedAt = startedAt;
         }
     }
 
@@ -96,7 +130,7 @@ public final class PendingRestart {
             if (sb.length() > 0) {
                 sb.append('\n');
             }
-            sb.append(e.scope).append(SEP).append(e.label);
+            sb.append(e.scope).append(SEP).append(e.label).append(SEP).append(e.at);
         }
         return sb.toString();
     }
@@ -110,20 +144,32 @@ public final class PendingRestart {
             if (line.isEmpty()) {
                 continue;
             }
-            int tab = line.indexOf(SEP);
-            if (tab < 0) {
-                out.add(new Entry("", line));
-            } else {
-                out.add(new Entry(line.substring(0, tab), line.substring(tab + 1)));
+            String[] f = line.split(String.valueOf(SEP), -1);
+            String scope = f.length > 0 ? f[0] : "";
+            String label = f.length > 1 ? f[1] : "";
+            long at = 0L;
+            if (f.length > 2) {
+                try {
+                    at = Long.parseLong(f[2]);
+                } catch (NumberFormatException ignored) {
+                    // 时刻坏了不影响这条改动本身，按旧格式处理
+                    at = 0L;
+                }
             }
+            out.add(new Entry(scope, label, at));
         }
         return out;
     }
 
-    /** 加一条（同范围同标签只留一条）。返回新的列表，不改入参。 */
+    /** 加一条（同范围同标签只留一条，时刻更新为现在）。返回新的列表，不改入参。 */
     public static List<Entry> plus(List<Entry> entries, String scope, String label) {
+        return plus(entries, scope, label, System.currentTimeMillis());
+    }
+
+    /** 带显式时刻的版本：桌面回归要能构造「登记早于 / 晚于会话启动」两种形态。 */
+    public static List<Entry> plus(List<Entry> entries, String scope, String label, long at) {
         List<Entry> out = new ArrayList<>(entries);
-        Entry add = new Entry(scope, label);
+        Entry add = new Entry(scope, label, at);
         out.remove(add);
         out.add(add);
         return out;
@@ -140,21 +186,67 @@ public final class PendingRestart {
         return out;
     }
 
-    /**
-     * 某个会话刚启动：它读的是当前配置，落在它身上的待应用条目就此销账。
-     *
-     * @param container 为空 = 本地 Shell；否则是该容器名
-     *
-     * <p>只销自己这一条线：`container:*`（全局改动）不销——别的容器还在用旧配置，
-     * 得等它自己重启或用户点「已手动重启过」。
-     */
-    public static void settle(Context ctx, String container) {
-        String scope = (container == null || container.isEmpty()) ? SCOPE_LOCAL : scopeOf(container);
-        List<Entry> before = list(ctx);
-        List<Entry> after = dropScope(before, scope);
-        if (after.size() != before.size()) {
-            set(ctx, after);
+    /** 去掉某个范围里的一条标签（换镜像把启动配置清回默认时用）。 */
+    public static List<Entry> dropLabel(List<Entry> entries, String scope, String label) {
+        List<Entry> out = new ArrayList<>();
+        for (Entry e : entries) {
+            if (!(e.scope.equals(scope) && e.label.equals(label))) {
+                out.add(e);
+            }
         }
+        return out;
+    }
+
+    /**
+     * 会话集合变了（新起 / 退出 / 摘 tab）就重算哪些登记还成立。
+     *
+     * <p>判据只有一条：**这个范围下还有没有一个「比登记时刻更早启动」的活会话**。
+     *
+     * <ul>
+     *   <li>有 → 它读的还是旧配置，留着；</li>
+     *   <li>有活会话且都比登记时刻晚 → 它们读的就是新配置，销账；</li>
+     *   <li>这个范围下一条活会话都没有 → 留着。此时没有「用着旧配置的会话」，
+     *       但登记本身是用户刚改完还没看到生效的提醒，且落盘跨重启有效——
+     *       不能在没有任何会话时把它悄悄吃掉（真机上「改完绑定目录、重启应用，
+     *       待应用条数还在」是被验收过的行为）。</li>
+     * </ul>
+     *
+     * <p>为什么不能像早期那样「新会话一起来就销掉同范围的条目」：
+     * <ol>
+     *   <li>全局条目（{@code container:*}）根本没有「同范围的新会话」——它落在
+     *       每个容器上。早先它永远不销账，于是「一个容器都没有时挂了全局绑定，
+     *       再新建容器」会一直显示「待应用 N」，而挂载其实已经生效；</li>
+     *   <li>同一个容器开两个 tab（一个改配置前、一个改配置后）时，后起的那个
+     *       会把条目销掉，可先起的那个仍在用旧配置。</li>
+     * </ol>
+     *
+     * <p>纯函数：输入输出都只是列表，桌面回归直接覆盖三种范围 × 新旧会话。
+     */
+    public static List<Entry> settle(List<Entry> entries, List<Live> live) {
+        List<Entry> out = new ArrayList<>();
+        for (Entry e : entries) {
+            if (stillPending(e, live)) {
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
+    private static boolean stillPending(Entry e, List<Live> live) {
+        boolean any = false;
+        for (Live s : live) {
+            if (!(SCOPE_ALL.equals(e.scope)
+                    ? !s.container.isEmpty()
+                    : e.scope.equals(s.container.isEmpty() ? SCOPE_LOCAL : scopeOf(s.container)))) {
+                continue;
+            }
+            any = true;
+            // at <= 0：旧格式（读入时已补时刻），按「登记早于一切会话」处理
+            if (e.at <= 0 || s.startedAt < e.at) {
+                return true;
+            }
+        }
+        return !any;
     }
 
     /* -------------------- 读写 -------------------- */
@@ -179,7 +271,21 @@ public final class PendingRestart {
     }
 
     public static List<Entry> list(Context ctx) {
-        return decode(prefs(ctx).getString(KEY, ""));
+        List<Entry> list = decode(prefs(ctx).getString(KEY, ""));
+        boolean legacy = false;
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).at <= 0) {
+                Entry e = list.get(i);
+                list.set(i, new Entry(e.scope, e.label, now));
+                legacy = true;
+            }
+        }
+        if (legacy) {
+            // 旧记录补时刻并落盘：不补的话它永远算「很久以前」，一张新会话也销不掉
+            set(ctx, list);
+        }
+        return list;
     }
 
     public static int count(Context ctx) {
@@ -188,6 +294,24 @@ public final class PendingRestart {
 
     public static void clear(Context ctx) {
         prefs(ctx).edit().remove(KEY).apply();
+    }
+
+    /** 某个范围整体作废：容器被删后，它名下的改动没有「应用」的机会了。 */
+    public static void dropScope(Context ctx, String scope) {
+        List<Entry> before = list(ctx);
+        List<Entry> after = dropScope(before, scope);
+        if (after.size() != before.size()) {
+            set(ctx, after);
+        }
+    }
+
+    /** 某个范围里的一条标签作废：换镜像会把启动配置清回默认，旧的登记不再描述现状。 */
+    public static void dropLabel(Context ctx, String scope, String label) {
+        List<Entry> before = list(ctx);
+        List<Entry> after = dropLabel(before, scope, label);
+        if (after.size() != before.size()) {
+            set(ctx, after);
+        }
     }
 
     /**

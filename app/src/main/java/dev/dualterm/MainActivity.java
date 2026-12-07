@@ -32,6 +32,7 @@ import java.util.Map;
 
 import dev.dualterm.container.ContainerRuntime;
 import dev.dualterm.container.Containers;
+import dev.dualterm.container.ImageTasks;
 import dev.dualterm.container.Volumes;
 import dev.dualterm.term.LaunchSpec;
 import dev.dualterm.term.SessionService;
@@ -123,6 +124,21 @@ public class MainActivity extends Activity
     /** 长任务进度条（不遮屏）：拉取/导入/创建期间只占顶栏下方一行。 */
     private View progressStrip;
     private TextView progressText;
+    /** 镜像任务条（拉取 / 导入）：进程级任务，不随 Activity 重建消失。 */
+    private View imageTaskStrip;
+    private View imageTaskSpinner;
+    private TextView imageTaskText;
+    private TextView imageTaskCancel;
+    private TextView imageTaskRetry;
+    private TextView imageTaskClose;
+    /** 已经弹过终态提示的任务 id，避免 Activity 重建后重复 toast。 */
+    private long lastImageTaskNotified = -1;
+    private final ImageTasks.Observer imageTaskObserver = new ImageTasks.Observer() {
+        @Override
+        public void onState(ImageTasks.State state) {
+            renderImageTask(state);
+        }
+    };
 
     /** 顶部键条（dev.dualterm.ui.KeyBar）：键位与样式已从本类拆出。 */
     private KeyBar keyBarUi;
@@ -167,15 +183,25 @@ public class MainActivity extends Activity
         final String mode;       // MODE_LOCAL / MODE_CONTAINER
         final String container;  // 仅容器模式有意义
         /**
+         * 这个会话的用户态启动时刻（epoch 毫秒）：在**读取任何配置之前**取。
+         *
+         * <p>「待应用」登记也有时刻：比登记早启动的会话读的是旧配置，晚的读的是新配置。
+         * 用「读配置之前」而不是「进程起来之后」，是为了不让启动过程中（尤其容器
+         * prepare 要跑几秒）登记的一条改动被误判成已生效——那种判定会直接销掉
+         * 一条其实还要等下次重启的提醒。见 {@link PendingRestart#settle}。
+         */
+        final long startedAt;
+        /**
          * 阅读位置（视口顶部对应的全局行号，-1 = 未记录）。
          * 会话是进程级资产，视口不能只活在 View 里：Activity 重建、切 tab 都要回到原段落。
          */
         int viewportAnchor = -1;
 
-        Tab(TermSession session, String mode, String container) {
+        Tab(TermSession session, String mode, String container, long startedAt) {
             this.session = session;
             this.mode = mode;
             this.container = container;
+            this.startedAt = startedAt;
         }
     }
 
@@ -239,6 +265,16 @@ public class MainActivity extends Activity
         overlayText = findViewById(R.id.overlay_text);
         progressStrip = findViewById(R.id.progress_strip);
         progressText = findViewById(R.id.progress_text);
+        imageTaskStrip = findViewById(R.id.image_task_strip);
+        imageTaskSpinner = findViewById(R.id.image_task_spinner);
+        imageTaskText = findViewById(R.id.image_task_text);
+        imageTaskCancel = findViewById(R.id.image_task_cancel);
+        imageTaskRetry = findViewById(R.id.image_task_retry);
+        imageTaskClose = findViewById(R.id.image_task_close);
+        final ImageTasks imageTasks = ImageTasks.get(getApplicationContext());
+        imageTaskCancel.setOnClickListener(v -> imageTasks.cancel());
+        imageTaskRetry.setOnClickListener(v -> imageTasks.retry());
+        imageTaskClose.setOnClickListener(v -> imageTasks.dismiss());
 
         terminal.setGridListener(this);
         terminal.setModifierWatcher(this);
@@ -544,6 +580,8 @@ public class MainActivity extends Activity
         }
         tab.session.stop();
         updateKeepAlive();
+        // 会话从表里摘掉了：哪些登记还有活会话撑着、哪些已经没人用旧配置，当场重算
+        resettlePending();
     }
 
     /**
@@ -563,19 +601,25 @@ public class MainActivity extends Activity
         }
     }
 
-    /** 引导创建第一个容器：rootfs 不再随 APK 分发，第一次进容器模式必然走到这里。 */
-    private void showNoContainerGuide() {
+    /**
+     * 镜像来源引导：一个镜像都没有（或用户明确选了「拉取或导入」）时走到这里。
+     *
+     * <p>标题不再说「还没有容器」——它现在也可能从「有容器、但用户不想用现有容器」
+     * 的路径进来，说的是镜像这一级。
+     */
+    @Override
+    public void showImageSourceGuide() {
         new AlertDialog.Builder(this)
-                .setTitle(R.string.nocontainer_title)
-                .setMessage(R.string.nocontainer_body)
+                .setTitle(R.string.image_source_title)
+                .setMessage(R.string.image_source_body)
                 .setNegativeButton(R.string.button_cancel, null)
-                .setNeutralButton(R.string.nocontainer_import, new android.content.DialogInterface.OnClickListener() {
+                .setNeutralButton(R.string.image_source_import, new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
                         containerDialogs.pickArchiveForImport();
                     }
                 })
-                .setPositiveButton(R.string.nocontainer_pull, new android.content.DialogInterface.OnClickListener() {
+                .setPositiveButton(R.string.image_source_pull, new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
                         containerDialogs.showPullDialog();
@@ -601,9 +645,10 @@ public class MainActivity extends Activity
      * restart=true 才把同类 tab 全部掐掉重建（「重启当前会话」/ 重建容器）。
      */
     private void switchMode(String target, String containerName, boolean restart) {
-        // 容器模式一个容器都没有：引导用户去拉镜像/导入，别把人扔进报错堆栈
+        // 容器模式一个容器都没有：先在册镜像里建一个（镜像也没有才去拉取/导入），
+        // 别把人扔进报错堆栈
         if (MODE_CONTAINER.equals(target) && Containers.items(this).isEmpty()) {
-            showNoContainerGuide();
+            containerDialogs.newContainer();
             return;
         }
         if (!restart) {
@@ -627,10 +672,12 @@ public class MainActivity extends Activity
     }
 
     private void startLocal() {
+        // 先落时间再读 root 偏好与配置：登记发生在这之后，这条会话才算「新配置」
+        final long startedAt = System.currentTimeMillis();
         try {
             boolean useRoot = prefs.getBoolean("root", false);
             LaunchSpec spec = Shells.localSpec(getApplicationContext(), useRoot);
-            startSession(MODE_LOCAL, null, spec);
+            startSession(MODE_LOCAL, null, spec, startedAt);
         } catch (Throwable t) {
             showError(getString(R.string.start_local_failed), describe(t));
         }
@@ -638,6 +685,9 @@ public class MainActivity extends Activity
 
     @Override
     public void startContainer(String containerName) {
+        // 时间先于运行时偏好与 launchSpec 里的所有配置读取：prepare 可能跑几秒，
+        // 期间登记的改动不能被这条会话误销（见 Tab.startedAt）
+        final long startedAt = System.currentTimeMillis();
         showOverlay(getString(R.string.start_preparing_container, containerName));
         final String preferred = prefs.getString("runtime", "proot");
         final Context appContext = getApplicationContext();
@@ -668,7 +718,7 @@ public class MainActivity extends Activity
                             hideOverlay();
                             fallbackTried = false;
                             Containers.setActive(MainActivity.this, containerName);
-                            startSession(MODE_CONTAINER, containerName, spec);
+                            startSession(MODE_CONTAINER, containerName, spec, startedAt);
                             Containers.setRunning(containerName, true);
                             containerDialogs.reloadContainerSheet();
                             updateStatus(null);
@@ -715,7 +765,8 @@ public class MainActivity extends Activity
         }
     }
 
-    private void startSession(String sessionMode, String container, LaunchSpec spec) {
+    private void startSession(String sessionMode, String container, LaunchSpec spec,
+                              long startedAt) {
         int rows = Math.max(3, terminal.getGridRows());
         // 会话按「内容列宽」建（emulator 的 cols）；PTY 宽度可能更窄（不折行模式），
         // setSession 里的第一次网格同步会把它纠正过来
@@ -733,13 +784,14 @@ public class MainActivity extends Activity
             return;
         }
         // id = 根进程 pid：start() 成功后必然 > 0，存活期内内核保证唯一
-        Tab tab = new Tab(session, sessionMode, container);
+        Tab tab = new Tab(session, sessionMode, container, startedAt);
         tabs.put(String.valueOf(session.getPid()), tab);
         attachTab(tab);
         updateKeepAlive();
-        // 这个会话是照着当前配置启动的，落在它身上的「待应用」到此为止——
-        // 不销账的话，用户切到一个原本就在跑的容器后仍会看到假的「待应用 N」。
-        PendingRestart.settle(this, container);
+        // 这个会话是照着当前配置启动的：落在它身上的「待应用」要按时刻重算——
+        // 同容器还有更早启动的 tab 时不能销账（它仍在用旧配置），而全局条目在
+        // 「一个比登记更早的容器会话都不剩」时才销。见 PendingRestart.settle。
+        resettlePending();
         updateStatus(null);
         // 接了物理键盘（蓝牙/USB）就别强弹软键盘：横屏时软键盘能吃掉大半个屏幕，
         // 终端会被压到只剩两三行，而且软键盘窗口是 secure 的，连截图都会被系统拦掉。
@@ -802,6 +854,7 @@ public class MainActivity extends Activity
             syncContainerRunning(name);
         }
         updateKeepAlive();
+        resettlePending();
     }
 
     /** 同容器还有存活的 tab 就保持 running 标记，全退干净才摘。 */
@@ -1026,10 +1079,14 @@ public class MainActivity extends Activity
                     lastRestartMode = tab.mode;
                     lastRestartContainer = tab.container;
                 }
+                boolean pendingChanged = resettlePending();
                 if (terminal.getSession() == session) {
                     lastExitCode = code;
                     showExitBar(code);
                     updateStatus(describeExit(code));
+                } else if (pendingChanged) {
+                    // 退掉的不是贴屏会话：行列数不用动，但「待应用 N」可能刚变过
+                    updateStatus(null);
                 }
                 updateKeepAlive();
             }
@@ -1117,8 +1174,8 @@ public class MainActivity extends Activity
             // 列数报「内容列宽」（程序看到的宽度）；行宽大于屏幕时这也提示了可横向拖动
             setSegment(statusGeom, terminal.getContentCols() + "x" + terminal.getGridRows());
             // 字号跟着行列数一起变，捏合时看这里就知道停在几号（用户反馈：光看字猜不出 sp 值）
-            setSegment(statusFont, "· " + terminal.getTextSizeSp() + "sp");
-            setSegment(statusPid, session.getPid() > 0 ? "· " + session.getPid() : null);
+            setSegment(statusFont, terminal.getTextSizeSp() + "sp");
+            setSegment(statusPid, session.getPid() > 0 ? String.valueOf(session.getPid()) : null);
         } else {
             setSegment(statusGeom, getString(R.string.status_waiting));
             setSegment(statusFont, null);
@@ -1138,7 +1195,9 @@ public class MainActivity extends Activity
             note = getString(R.string.status_exited);
         }
         if (extra != null && !extra.isEmpty()) {
-            note = (note == null ? getString(R.string.status_sep) : note + getString(R.string.status_sep)) + extra;
+            // 段与段之间只留空白，不再在文案里拼「· 」：分隔符跟着状态漂移的
+            // 问题（贴在前一段末尾、前一段收起时跑到行首）从根上不存在
+            note = extra;
             if (fullscreen) {
                 toast(extra);
             }
@@ -1413,37 +1472,14 @@ public class MainActivity extends Activity
      * 选择，纯粹是白点一下。
      */
     private void newContainerSession() {
-        final java.util.List<Containers.Item> items = Containers.items(this);
-        if (items.isEmpty()) {
-            showNoContainerGuide();
-            return;
-        }
-        if (items.size() == 1) {
-            openContainerSession(items.get(0).name);
-            return;
-        }
-        final String active = Containers.activeName(this);
-        String[] labels = new String[items.size()];
-        for (int i = 0; i < items.size(); i++) {
-            Containers.Item item = items.get(i);
-            // 行里只放「选哪个」要用的两样：容器名、来自哪个镜像；活动容器标一下
-            labels[i] = item.name + "  ·  " + item.image
-                    + (item.name.equals(active) ? getString(R.string.item_current) : "");
-        }
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.pick_container_title)
-                .setItems(labels, new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                            openContainerSession(items.get(which).name);
-                    }
-                })
-                .setNegativeButton(R.string.button_cancel, null)
-                .show();
+        // 链条「在册容器 → 在册镜像 → 拉取/导入」的逐级显式选择收在对话框层：
+        // 同一级只有一个选项时也不默认选中，用户必须自己点。
+        containerDialogs.newContainerSession();
     }
 
     /** 在指定容器里开新会话：切到容器模式，活动容器随这次启动改到它。 */
-    private void openContainerSession(String name) {
+    @Override
+    public void openContainerSession(String name) {
         applyContainerMode();
         refreshModeChip();
         startContainer(name);
@@ -2783,6 +2819,52 @@ public class MainActivity extends Activity
         progressStrip.setVisibility(View.GONE);
     }
 
+    /**
+     * 渲染进程级镜像任务条。
+     *
+     * <p>任务可能在主窗口不可见时开始/结束；观察者在 onStart 加入时会立即收到
+     * 当前状态，所以这里按「拿到的状态」完整重画，不依赖增量事件顺序。
+     */
+    private void renderImageTask(ImageTasks.State state) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (state == null) {
+            imageTaskStrip.setVisibility(View.GONE);
+            imageTaskCancel.setVisibility(View.GONE);
+            imageTaskRetry.setVisibility(View.GONE);
+            imageTaskClose.setVisibility(View.GONE);
+            return;
+        }
+        imageTaskStrip.setVisibility(View.VISIBLE);
+        imageTaskSpinner.setVisibility(state.running() ? View.VISIBLE : View.GONE);
+        String line = state.running()
+                ? state.title + " · " + state.message
+                : state.message;
+        imageTaskText.setText(line);
+        imageTaskCancel.setVisibility(state.phase == ImageTasks.Phase.RUNNING
+                ? View.VISIBLE : View.GONE);
+        imageTaskRetry.setVisibility(state.canRetry() ? View.VISIBLE : View.GONE);
+        imageTaskClose.setVisibility(state.running() ? View.GONE : View.VISIBLE);
+
+        if (!state.running() && state.id != lastImageTaskNotified) {
+            lastImageTaskNotified = state.id;
+            toast(state.message);
+            if (state.phase == ImageTasks.Phase.DONE) {
+                containerDialogs.reloadContainerSheet();
+                // 成功提示留 3 秒自动收起；失败/取消留着让用户重试或关闭
+                final long id = state.id;
+                imageTaskStrip.postDelayed(() -> {
+                    ImageTasks.State current = ImageTasks.get(getApplicationContext()).state();
+                    if (current != null && current.id == id
+                            && current.phase == ImageTasks.Phase.DONE) {
+                        ImageTasks.get(getApplicationContext()).dismiss();
+                    }
+                }, 3000);
+            }
+        }
+    }
+
     @Override
     public boolean allFilesAccess() {
         return hasAllFilesAccess();
@@ -2830,6 +2912,38 @@ public class MainActivity extends Activity
     public void markPending(String scope, int labelRes) {
         PendingRestart.mark(this, scope, getResources().getResourceEntryName(labelRes));
         updateStatus(null);
+    }
+
+    /**
+     * 会话集合变了（新起 / 退出 / 摘 tab）就重算登记：只留「还有活会话在用旧配置」的。
+     *
+     * <p>把「哪些登记还成立」从「谁启动了」里拆出来，是因为同一条规则要覆盖三种范围：
+     * 本地条目只看本地会话，容器专属条目只看这个容器的会话，全局条目看**所有**容器
+     * 会话——只要还有一个比登记更早的，就说明旧配置还在跑。早先的实现是「新会话一起来
+     * 就销掉同范围条目」，全局条目因此永远销不掉（一个容器都没有时挂的绑定，建完容器
+     * 明明已生效，状态行仍挂着「待应用」），同容器开第二个 tab 时也会把还在用旧配置的
+     * 第一个 tab 的提醒提前销掉。
+     *
+     * <p>没有相关活会话时条目保留（落盘提醒，跨应用重启有效），与真机验收过的行为一致。
+     *
+     * @return 登记是否真的变了；调用方据此决定要不要刷状态行
+     */
+    private boolean resettlePending() {
+        java.util.List<PendingRestart.Live> live = new java.util.ArrayList<>();
+        for (Tab t : tabs.values()) {
+            if (!t.session.isRunning()) {
+                continue;
+            }
+            boolean local = MODE_LOCAL.equals(t.mode);
+            live.add(new PendingRestart.Live(local ? "" : t.container, t.startedAt));
+        }
+        java.util.List<PendingRestart.Entry> before = PendingRestart.list(this);
+        java.util.List<PendingRestart.Entry> after = PendingRestart.settle(before, live);
+        if (after.size() == before.size()) {
+            return false;
+        }
+        PendingRestart.set(this, after);
+        return true;
     }
 
     @Override
@@ -2982,27 +3096,26 @@ public class MainActivity extends Activity
                         // 重启它等于暗杀用户可能在用的 tab。那些留作待应用，切过去再应用。
                         boolean inContainer = MODE_CONTAINER.equals(mode);
                         String active = inContainer ? Containers.activeName(MainActivity.this) : null;
-                        java.util.List<PendingRestart.Entry> applied = new java.util.ArrayList<>();
-                        java.util.List<PendingRestart.Entry> remain = new java.util.ArrayList<>();
+                        int applicable = 0;
                         for (PendingRestart.Entry e : entries) {
                             if (PendingRestart.appliesNow(e, inContainer, active)) {
-                                applied.add(e);
-                            } else {
-                                remain.add(e);
+                                applicable++;
                             }
                         }
-                        if (!applied.isEmpty()) {
+                        if (applicable > 0) {
                             if (inContainer) {
                                 switchMode(MODE_CONTAINER, active, true);
                             } else {
                                 restartLastKind();
                             }
                         }
-                        PendingRestart.set(MainActivity.this, remain);
+                        // 「应用」删哪些条目不再由这里拍板：重启只是让当前会话变成新会话，
+                        // 到底还有没有旧配置在跑，要和重启后的活会话集合一起算（全局条目
+                        // 在别的容器还跑着旧配置时必须留着，删了就等于谎报已生效）。
+                        resettlePending();
                         updateStatus(null);
-                        if (applied.isEmpty()) {
-                            toast(getString(remain.isEmpty()
-                                    ? R.string.pending_none : R.string.pending_other_scope));
+                        if (applicable == 0) {
+                            toast(getString(R.string.pending_other_scope));
                         }
                     }
                 })
@@ -3012,7 +3125,8 @@ public class MainActivity extends Activity
     private void confirmWipe() {
         final String name = Containers.activeName(this);
         if (Containers.find(this, name) == null) {
-            showNoContainerGuide();
+            // 没有容器可重建：同样先走「在册镜像 → 新建」，别直接跳去拉取
+            containerDialogs.newContainer();
             return;
         }
         new AlertDialog.Builder(this)
@@ -3163,12 +3277,14 @@ public class MainActivity extends Activity
     protected void onStart() {
         super.onStart();
         setSessionsVisible(true);
+        ImageTasks.get(getApplicationContext()).addObserver(imageTaskObserver);
     }
 
     @Override
     protected void onStop() {
         saveViewportAnchor();
         setSessionsVisible(false);
+        ImageTasks.get(getApplicationContext()).removeObserver(imageTaskObserver);
         super.onStop();
     }
 
@@ -3190,7 +3306,10 @@ public class MainActivity extends Activity
     @Override
     protected void onResume() {
         super.onResume();
-        // 后台期间插拔的键盘收不到回调，回到前台补一次
+        // 在控制台里删了容器、或从别的页面改了配置：回到前台先把登记对齐一次，
+        // 状态行的「待应用 N」才是此刻的事实
+        resettlePending();
+        // 后台期间插拔的键盘收不到回调，回到前台补一次（顺带刷状态行）
         refreshInputMode();
     }
 

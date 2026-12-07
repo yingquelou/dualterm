@@ -55,6 +55,7 @@ public final class ImageImporter {
 
     public static Result importArchive(Context ctx, File archive, String refHint,
                                        ContainerRuntime.Progress progress) throws IOException {
+        TaskCancel.check();
         if (archive == null || !archive.isFile()) {
             throw new ResException(Text.of(R.string.imp_err_file_missing, archive));
         }
@@ -109,6 +110,7 @@ public final class ImageImporter {
             throw new ResException(Text.of(R.string.imp_err_no_entries));
         }
 
+        TaskCancel.check();
         String note = finish(ctx, ref, rootfs, progress);
         return new Result(ref, 1, ctx.getString(R.string.imp_fmt_export), note);
     }
@@ -154,6 +156,7 @@ public final class ImageImporter {
             File rootfs = prepareTarget(ctx, ref);
             try {
                 for (int i = 0; i < layers.size(); i++) {
+                    TaskCancel.check();
                     File layer = layers.get(i);
                     if (!layer.isFile()) {
                         throw new ResException(Text.of(R.string.imp_err_layer_missing,
@@ -181,6 +184,7 @@ public final class ImageImporter {
                 throw e;
             }
 
+            TaskCancel.check();
             String note = finish(ctx, ref, rootfs, progress);
             // 启动字段要在镜像注册之后写：imageDir 那时才稳定
             Containers.saveImageConfig(ctx, ref, imgCfg);

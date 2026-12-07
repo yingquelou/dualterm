@@ -17,6 +17,7 @@ import java.util.List;
 
 import dev.dualterm.R;
 import dev.dualterm.cli.DockerCli;
+import dev.dualterm.container.ImageTasks;
 
 /**
  * 容器 / 镜像管理控制台。
@@ -39,6 +40,19 @@ public class ConsoleActivity extends Activity {
     private EditText input;
     private Button runBtn;
     private Button prevBtn;
+    private View taskRow;
+    private View taskSpinner;
+    private TextView taskText;
+    private TextView taskCancel;
+    private TextView taskRetry;
+    private TextView taskClose;
+    private long lastTaskNotified = -1;
+    private final ImageTasks.Observer taskObserver = new ImageTasks.Observer() {
+        @Override
+        public void onState(ImageTasks.State state) {
+            renderTask(state);
+        }
+    };
 
     private int historyCursor;
     private volatile boolean busy;
@@ -53,6 +67,16 @@ public class ConsoleActivity extends Activity {
         input = findViewById(R.id.input);
         runBtn = findViewById(R.id.btn_run);
         prevBtn = findViewById(R.id.btn_prev);
+        taskRow = findViewById(R.id.console_task_row);
+        taskSpinner = findViewById(R.id.console_task_spinner);
+        taskText = findViewById(R.id.console_task_text);
+        taskCancel = findViewById(R.id.console_task_cancel);
+        taskRetry = findViewById(R.id.console_task_retry);
+        taskClose = findViewById(R.id.console_task_close);
+        final ImageTasks tasks = ImageTasks.get(getApplicationContext());
+        taskCancel.setOnClickListener(v -> tasks.cancel());
+        taskRetry.setOnClickListener(v -> tasks.retry());
+        taskClose.setOnClickListener(v -> tasks.dismiss());
 
         findViewById(R.id.btn_close).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -118,6 +142,46 @@ public class ConsoleActivity extends Activity {
     }
 
     /* -------------------- 执行 -------------------- */
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        ImageTasks.get(getApplicationContext()).addObserver(taskObserver);
+    }
+
+    @Override
+    protected void onStop() {
+        ImageTasks.get(getApplicationContext()).removeObserver(taskObserver);
+        super.onStop();
+    }
+
+    /** 与控制台同屏的镜像任务状态：控制台里的 pull/load 与主界面走同一个管理器。 */
+    private void renderTask(ImageTasks.State state) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (state == null) {
+            taskRow.setVisibility(View.GONE);
+            return;
+        }
+        taskRow.setVisibility(View.VISIBLE);
+        taskSpinner.setVisibility(state.running() ? View.VISIBLE : View.GONE);
+        taskText.setText(state.running()
+                ? state.title + " · " + state.message
+                : state.message);
+        taskCancel.setVisibility(state.phase == ImageTasks.Phase.RUNNING
+                ? View.VISIBLE : View.GONE);
+        taskRetry.setVisibility(state.canRetry() ? View.VISIBLE : View.GONE);
+        taskClose.setVisibility(state.running() ? View.GONE : View.VISIBLE);
+        if (!state.running() && state.id != lastTaskNotified) {
+            lastTaskNotified = state.id;
+            // 控制台自己发起的任务会在命令返回时打印结果；外部任务（主界面/面板）
+            // 结束时这里补一行，控制台里才不是「进度条悄悄消失」。
+            if (!busy) {
+                append(state.message + "\n");
+            }
+        }
+    }
 
     private void run(String raw) {
         final String line = raw == null ? "" : raw.trim();

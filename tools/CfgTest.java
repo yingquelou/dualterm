@@ -1,8 +1,11 @@
 import dev.dualterm.container.Containers;
 import dev.dualterm.container.ImageConfig;
+import dev.dualterm.container.ImageTasks;
 import dev.dualterm.container.LaunchCommand;
 import dev.dualterm.container.RootfsSwap;
 import dev.dualterm.container.StartConfig;
+import dev.dualterm.container.TaskCancel;
+import dev.dualterm.container.TaskCancelledException;
 import dev.dualterm.container.Tz;
 import dev.dualterm.container.Volumes;
 import dev.dualterm.util.PasteSanitize;
@@ -37,6 +40,7 @@ public class CfgTest {
         testPasteEntry();
         testVolumeMerge();
         testRootfsSwap();
+        testTaskCancel();
         testPendingRestart();
 
         System.out.println("----");
@@ -382,35 +386,90 @@ public class CfgTest {
         }
     }
 
-    /* -------------------- 待生效登记 -------------------- */
+    /* -------------------- 镜像任务取消 -------------------- */
 
-    /** 登记簿的编码/去重/分类都必须稳：它在状态行常驻显示，错了就是一直挂着假提醒。 */
+    /**
+     * 取消标志必须能被重置：取消一次后不 begin 就继续跑，会让下一次拉取/导入
+     * 在第一个检查点直接失败。请求相等性用来避免同一次点击重复弹替换框。
+     */
+    static void testTaskCancel() {
+        TaskCancel.begin();
+        try {
+            TaskCancel.check();
+            ok("新任务开始后不被上次取消影响", true);
+        } catch (TaskCancelledException e) {
+            ok("新任务开始后仍被判为已取消", false);
+        }
+
+        TaskCancel.cancel();
+        try {
+            TaskCancel.check();
+            ok("取消后检查点应抛异常", false);
+        } catch (TaskCancelledException expected) {
+            ok("取消后检查点抛取消异常", true);
+        }
+
+        TaskCancel.begin();
+        try {
+            TaskCancel.check();
+            ok("begin 清掉取消标记", true);
+        } catch (TaskCancelledException e) {
+            ok("begin 未能清掉取消标记", false);
+        }
+
+        ok("同参数拉取视为同一任务",
+                ImageTasks.Request.pull("alpine:3.21")
+                        .sameAs(ImageTasks.Request.pull("alpine:3.21")));
+        ok("不同 tag 不是同一任务",
+                !ImageTasks.Request.pull("alpine:3.21")
+                        .sameAs(ImageTasks.Request.pull("alpine:3.22")));
+        ok("拉取与导入不是同一任务",
+                !ImageTasks.Request.pull("x")
+                        .sameAs(ImageTasks.Request.importArchive(new File("x"), "")));
+    }
+
+    /* -------------------- 待生效登记 -------------------- */    /**
+     * 登记簿的编码/去重/分类都必须稳：它在状态行常驻显示，错了就是一直挂着假提醒。
+     *
+     * <p>时刻（at）是「销账」的唯一依据：会话比登记晚启动 = 读的是新配置。三种范围
+     * 各一条判据——本地 / 某容器 / 所有容器；「没有相关活会话」时保留（落盘提醒
+     * 跨重启有效，真机验收过的行为）。
+     */
     static void testPendingRestart() {
+        long t0 = 1_700_000_000_000L;
         List<PendingRestart.Entry> list = new ArrayList<>();
-        list = PendingRestart.plus(list, PendingRestart.SCOPE_ALL, "绑定目录（全局）");
-        list = PendingRestart.plus(list, PendingRestart.scopeOf("web"), "启动配置");
-        list = PendingRestart.plus(list, PendingRestart.SCOPE_LOCAL, "Root Shell");
+        list = PendingRestart.plus(list, PendingRestart.SCOPE_ALL, "绑定目录（全局）", t0);
+        list = PendingRestart.plus(list, PendingRestart.scopeOf("web"), "启动配置", t0 + 10);
+        list = PendingRestart.plus(list, PendingRestart.SCOPE_LOCAL, "Root Shell", t0 + 20);
         eq("三条各不同", 3, list.size());
 
         List<PendingRestart.Entry> again =
-                PendingRestart.plus(list, PendingRestart.scopeOf("web"), "启动配置");
+                PendingRestart.plus(list, PendingRestart.scopeOf("web"), "启动配置", t0 + 30);
         eq("同范围同标签去重", 3, again.size());
+        eq("重登记刷新时刻", t0 + 30, again.get(again.size() - 1).at);
 
         String raw = PendingRestart.encode(list);
         List<PendingRestart.Entry> back = PendingRestart.decode(raw);
         eq("往返条数", 3, back.size());
         eq("往返范围", PendingRestart.scopeOf("web"), back.get(1).scope);
         eq("往返标签", "启动配置", back.get(1).label);
+        eq("往返时刻", t0 + 10, back.get(1).at);
         eq("容器条目的对象名", "web", back.get(1).target());
         eq("全局条目的对象名为空", "", back.get(0).target());
         eq("本地条目的对象名为空", "", back.get(2).target());
+        ok("空串解析为空", PendingRestart.decode("").isEmpty());
+        ok("null 解析为空", PendingRestart.decode(null).isEmpty());
+
+        // 旧版本写的是「范围<TAB>标签」两段：读出来没有时刻（0），由 list() 补
+        List<PendingRestart.Entry> legacy =
+                PendingRestart.decode("container:web\t启动配置");
+        eq("旧格式仍可读", 1, legacy.size());
+        eq("旧格式没有时刻", 0L, legacy.get(0).at);
 
         ok("有的能现在应用", PendingRestart.appliesNow(back.get(0), true, "web"));
         ok("只影响 web", back.get(1).touches("web"));
         ok("不影响 db", !back.get(1).touches("db"));
         ok("全局条目影响任意容器", back.get(0).touches("whatever"));
-        ok("空串解析为空", PendingRestart.decode("").isEmpty());
-        ok("null 解析为空", PendingRestart.decode(null).isEmpty());
 
         // 「应用并重启」只吃了当前模式看得见的那几条：容器模式只算活动容器与全局，
         // 本地模式只算本地 Shell。算错的表现是别的容器被无声重启（会话直接没了）。
@@ -424,15 +483,58 @@ public class CfgTest {
         ok("本地模式不吃容器", !PendingRestart.appliesNow(back.get(1), false, "web"));
         ok("本地模式不吃全局", !PendingRestart.appliesNow(back.get(0), false, "web"));
 
-        // 新会话读的是当前配置：属于它的条目当场销账，别人的留着
-        List<PendingRestart.Entry> left =
-                PendingRestart.dropScope(back, PendingRestart.scopeOf("web"));
-        eq("销掉自己这一条", 2, left.size());
-        ok("全局条目留着（别的容器还在用旧配置）",
-                PendingRestart.SCOPE_ALL.equals(left.get(0).scope));
-        ok("本地条目留着", PendingRestart.SCOPE_LOCAL.equals(left.get(1).scope));
-        eq("本地会话销本地条目", 2,
-                PendingRestart.dropScope(back, PendingRestart.SCOPE_LOCAL).size());
+        // 销账判据：还有没有「比登记更早启动」的活会话
+        eq("没有任何活会话时全部保留", 3,
+                PendingRestart.settle(back, new ArrayList<PendingRestart.Live>()).size());
+
+        // 本地条目：只看本地会话
+        List<PendingRestart.Entry> local = one(PendingRestart.SCOPE_LOCAL, "Root Shell", t0);
+        ok("本地会话比登记早 → 留着",
+                keeps(local, live("", t0 - 1)));
+        ok("本地会话比登记晚 → 销账",
+                !keeps(local, live("", t0 + 1)));
+        ok("只有容器会话时不碰本地条目",
+                keeps(local, live("web", t0 - 1)));
+
+        // 容器专属条目：只看这个容器的会话
+        List<PendingRestart.Entry> web = one(PendingRestart.scopeOf("web"), "启动配置", t0);
+        ok("同容器早启动的会话 → 留着", keeps(web, live("web", t0 - 1)));
+        ok("同容器晚启动的会话 → 销账", !keeps(web, live("web", t0 + 1)));
+        ok("别的容器的会话不算数", keeps(web, live("db", t0 - 1)));
+        ok("同容器两个 tab 一老一新 → 留着（老的还在用旧配置）",
+                keeps(web, live("web", t0 - 1), live("web", t0 + 1)));
+
+        // 全局条目：看所有容器会话
+        List<PendingRestart.Entry> all = one(PendingRestart.SCOPE_ALL, "绑定目录（全局）", t0);
+        ok("还有容器会话比登记早 → 留着", keeps(all, live("web", t0 - 1)));
+        ok("容器会话全部晚于登记 → 销账（一个容器都没有时挂的绑定，建完容器即生效）",
+                !keeps(all, live("web", t0 + 1)));
+        ok("两个容器一老一新 → 留着", keeps(all, live("web", t0 - 1), live("db", t0 + 1)));
+        ok("本地会话不影响全局条目", keeps(all, live("", t0 - 1)));
+
+        // 标签作废：换镜像把启动配置清回默认后，这条登记不能再挂着
+        eq("按标签删除只删那一条", 2,
+                PendingRestart.dropLabel(back, PendingRestart.scopeOf("web"), "启动配置").size());
+        eq("删不存在的标签不变", 3,
+                PendingRestart.dropLabel(back, PendingRestart.scopeOf("web"), "运行时").size());
+    }
+
+    private static List<PendingRestart.Entry> one(String scope, String label, long at) {
+        List<PendingRestart.Entry> list = new ArrayList<>();
+        return PendingRestart.plus(list, scope, label, at);
+    }
+
+    private static PendingRestart.Live live(String container, long startedAt) {
+        return new PendingRestart.Live(container, startedAt);
+    }
+
+    /** 用一个或多个活会话跑一遍 settle，看这条登记是否还在。 */
+    private static boolean keeps(List<PendingRestart.Entry> entries, PendingRestart.Live... live) {
+        List<PendingRestart.Live> list = new ArrayList<>();
+        for (PendingRestart.Live l : live) {
+            list.add(l);
+        }
+        return PendingRestart.settle(entries, list).size() == entries.size();
     }
 
     /* -------------------- 断言 -------------------- */

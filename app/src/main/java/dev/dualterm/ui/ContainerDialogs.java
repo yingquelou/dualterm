@@ -21,9 +21,7 @@ import java.util.concurrent.ExecutorService;
 
 import dev.dualterm.R;
 import dev.dualterm.container.ContainerBootstrap;
-import dev.dualterm.container.ContainerRuntime;
 import dev.dualterm.container.Containers;
-import dev.dualterm.container.ImageImporter;
 import dev.dualterm.container.Volumes;
 import dev.dualterm.util.StoragePath;
 
@@ -31,7 +29,7 @@ import dev.dualterm.util.StoragePath;
  * 容器 / 镜像 / 绑定目录的对话框集合（从 MainActivity 拆出）。
  *
  * <p>这里只做「装配 + 后台任务编排」，数据读写仍在 {@link Containers} /
- * {@link Volumes} / {@link ImageImporter}；与主界面有关的部分（模式 chip、
+ * {@link Volumes} / {@link dev.dualterm.container.ImageImporter}；与主界面有关的部分（模式 chip、
  * 会话启停、覆盖层、提示、控制台入口）通过 {@link Host} 交回宿主。
  *
  * <p>拆分目的：这些对话框合计约 700 行，只依赖容器数据层与少量宿主能力，
@@ -90,6 +88,9 @@ public final class ContainerDialogs {
 
         void startContainer(String name);
 
+        /** 在已有容器里开新会话（不新建容器）。 */
+        void openContainerSession(String name);
+
         /** 掐掉某个容器的全部 tab（停止 / 删除 / 重建容器前）。 */
         void stopContainerTabs(String name);
 
@@ -104,13 +105,19 @@ public final class ContainerDialogs {
          */
         void markPending(String scope, int labelRes);
 
+        /**
+         * 连一个镜像都没有时，引导用户去拉取 / 导入。
+         *
+         * <p>新建容器的链条是「请求 → 在册容器 → 在册镜像 → 拉取或导入」；
+         * 只有最后一步是宿主已有的对话框（它还会顺手起一个本地 shell 兜住空屏），
+         * 所以这里只把「进最后一步」这件事交回宿主。
+         */
+        void showImageSourceGuide();
+
         void openConsole();
     }
 
     private final Host host;
-
-    /** 正在拉取的 tag（主线程访问）：进度条不遮屏后，防同一镜像被重复点两次。 */
-    private final java.util.Set<String> pulling = new java.util.HashSet<>();
 
     /** 当前打开的容器管理面板：删除 / 新建 / 拉取完成后要就地重绘，已收起则忽略。 */
     private ContainerSheet sheet;
@@ -540,7 +547,7 @@ public final class ContainerDialogs {
         sheet = new ContainerSheet(activity, new ContainerSheet.Actions() {
             @Override
             public void onNewContainer() {
-                chooseImageForNewContainer();
+                newContainer();
             }
 
             @Override
@@ -783,10 +790,9 @@ public final class ContainerDialogs {
                             if (sheet != null) {
                                 sheet.reloadIfShowing();
                             }
+                            host.updateStatus(null);
                             if (onDone != null) {
                                 onDone.run(); // 属性页整页重建（shell / 启动命令都变了）
-                            } else {
-                                host.updateStatus(null);
                             }
                         }
                     });
@@ -804,28 +810,79 @@ public final class ContainerDialogs {
         });
     }
 
-    private void chooseImageForNewContainer() {        refreshImageSizesAsync();
+    /**
+     * 新建容器会话的入口：逐级显式选择，任何一级只有一项也不替用户拍板。
+     *
+     * <p>链条是「在册容器 → 在册镜像 → 拉取/导入」：
+     * <ul>
+     *   <li>有在册容器：把每个容器与「从镜像新建容器…」并列列出，用户选谁就是谁；
+     *       只有一个容器也一样要再点一下；</li>
+     *   <li>没有在册容器：直接进入镜像一级；</li>
+     *   <li>镜像一级同理，列表末尾带「拉取或导入镜像…」；一个镜像也不默认选它；</li>
+     *   <li>一个镜像都没有才落到拉取/导入引导。</li>
+     * </ul>
+     */
+    public void newContainerSession() {
+        final Context ctx = host.context();
+        final List<Containers.Item> containers = Containers.items(ctx);
+        if (containers.isEmpty()) {
+            newContainer();
+            return;
+        }
+        final String active = Containers.activeName(ctx);
+        String[] labels = new String[containers.size() + 1];
+        for (int i = 0; i < containers.size(); i++) {
+            Containers.Item item = containers.get(i);
+            labels[i] = item.name + "  ·  " + item.image
+                    + (item.name.equals(active) ? ctx.getString(R.string.item_current) : "");
+        }
+        labels[containers.size()] = ctx.getString(R.string.dlg_new_from_image);
+        new AlertDialog.Builder(ctx)
+                .setTitle(R.string.dlg_container_choice_title)
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (which < containers.size()) {
+                            host.openContainerSession(containers.get(which).name);
+                        } else {
+                            newContainer();
+                        }
+                    }
+                })
+                .setNegativeButton(R.string.button_cancel, null)
+                .show();
+    }
+
+    /**
+     * 从镜像新建容器（镜像是唯一来源的一级）：在册镜像 → 选一个 → 起名 → 物化。
+     *
+     * <p>旧行为在只有一个镜像时直接进入起名，等于替用户做了「就用它」的决定；
+     * 现在即使只有一个镜像，也把它与「拉取或导入镜像…」并列，用户再点一次。
+     */
+    public void newContainer() {
+        refreshImageSizesAsync();
         final Context ctx = host.context();
         final List<Containers.Image> images = Containers.images(ctx);
         if (images.isEmpty()) {
-            host.toast(host.context().getString(R.string.dlg_no_images));
+            host.showImageSourceGuide();
             return;
         }
-        if (images.size() == 1) {
-            askContainerName(images.get(0));
-            return;
-        }
-        String[] names = new String[images.size()];
+        String[] names = new String[images.size() + 1];
         for (int i = 0; i < images.size(); i++) {
             long sz = Containers.cachedImageSize(ctx, images.get(i).name);
             names[i] = images.get(i).name + "   " + (sz < 0 ? "…" : Containers.humanSize(sz));
         }
+        names[images.size()] = ctx.getString(R.string.dlg_image_source_more);
         new AlertDialog.Builder(ctx)
                 .setTitle(R.string.dlg_pick_image)
                 .setItems(names, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
-                        askContainerName(images.get(which));
+                        if (which < images.size()) {
+                            askContainerName(images.get(which));
+                        } else {
+                            host.showImageSourceGuide();
+                        }
                     }
                 })
                 .setNegativeButton(R.string.button_cancel, null)
@@ -1000,53 +1057,64 @@ public final class ContainerDialogs {
     }
 
     private void pullImageAsync(final String tag) {
-        if (!pulling.add(tag)) {
-            host.toast(host.context().getString(R.string.pull_in_progress, tag));
+        startImageTask(dev.dualterm.container.ImageTasks.Request.pull(tag));
+    }
+
+    /**
+     * 发起镜像任务；已有任务在跑时把「取消现有并开始新的 / 保留现有」交给用户决定。
+     *
+     * <p>不隐式排队：拉取/导入会长期占用网络与镜像注册表，用户点第二个入口时
+     * 必须知道第一个还在跑。
+     */
+    private void startImageTask(final dev.dualterm.container.ImageTasks.Request request) {
+        final dev.dualterm.container.ImageTasks tasks =
+                dev.dualterm.container.ImageTasks.get(host.appContext());
+        if (tasks.start(request)) {
             return;
         }
-        host.showProgress(host.context().getString(R.string.pull_progress, tag));
-        final Context appContext = host.appContext();
-        host.ioLong().execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    String ref = Containers.pull(appContext, tag, new ContainerRuntime.Progress() {
-                        @Override
-                        public void onProgress(final String message) {
-                            host.runOnUi(new Runnable() {
-                                @Override
-                                public void run() {
-                                    host.updateProgress(message);
-                                }
-                            });
-                        }
-                    });
-                    final String pulled = ref;
-                    host.runOnUi(new Runnable() {
-                        @Override
-                        public void run() {
-                            pulling.remove(tag);
-                            host.hideProgress();
-                            host.toast(host.context().getString(R.string.pull_done, pulled));
-                            // 面板正开着时要立刻多出一个镜像，否则页面停在「0 个」直到重开
-                            if (sheet != null) {
-                                sheet.reloadIfShowing();
+        final dev.dualterm.container.ImageTasks.State running = tasks.state();
+        if (running != null && running.request.sameAs(request)) {
+            // 同一个镜像/归档已经在跑：进度条就是反馈，不再拿「是否替换」打扰用户
+            discardIfCached(request);
+            return;
+        }
+        new AlertDialog.Builder(host.context())
+                .setTitle(R.string.task_replace_title)
+                .setMessage(host.context().getString(R.string.task_replace_body,
+                        running == null ? "" : running.title))
+                .setNegativeButton(R.string.task_keep,
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dialog, int which) {
+                                discardIfCached(request);
                             }
-                            refreshImageSizesAsync();
-                        }
-                    });
-                } catch (final Exception e) {
-                    host.runOnUi(new Runnable() {
-                        @Override
-                        public void run() {
-                            pulling.remove(tag);
-                            host.hideProgress();
-                            host.showError(host.context().getString(R.string.pull_failed), describe(e));
-                        }
-                    });
-                }
-            }
-        });
+                        })
+                .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                    @Override
+                    public void onCancel(DialogInterface dialog) {
+                        discardIfCached(request);
+                    }
+                })
+                .setPositiveButton(R.string.task_replace_confirm,
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dialog, int which) {
+                                tasks.replace(request);
+                            }
+                        })
+                .show();
+    }
+
+    /**
+     * 用户选择保留现有任务 / 关掉确认框：界面复制到缓存的 tar 没有被交给管理器，
+     * 不清理就永远留在 cache 里。
+     */
+    private void discardIfCached(dev.dualterm.container.ImageTasks.Request request) {
+        if (request.kind == dev.dualterm.container.ImageTasks.Kind.IMPORT
+                && request.deleteOnDone) {
+            //noinspection ResultOfMethodCallIgnored
+            new File(request.arg).delete();
+        }
     }
 
     /* -------------------- 从 tar 导入镜像 -------------------- */
@@ -1173,59 +1241,8 @@ public final class ContainerDialogs {
     }
 
     private void importArchiveAsync(final File archive, final String refHint) {
-        host.showProgress(host.context().getString(R.string.imp_progress));
-        final Context app = host.appContext();
-        host.ioLong().execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    final ImageImporter.Result result = ImageImporter.importArchive(app, archive, refHint,
-                            new ContainerRuntime.Progress() {
-                                @Override
-                                public void onProgress(final String message) {
-                                    host.runOnUi(new Runnable() {
-                                        @Override
-                                        public void run() {
-                                            host.updateProgress(message);
-                                        }
-                                    });
-                                }
-                            });
-                    host.runOnUi(new Runnable() {
-                        @Override
-                        public void run() {
-                            host.hideProgress();
-                            //noinspection ResultOfMethodCallIgnored
-                            archive.delete();
-                            String message = host.context().getString(R.string.imp_done_body,
-                                    result.ref, result.format, result.layers);
-                            if (result.note != null) {
-                                message = result.note + "\n\n" + message;
-                            }
-                            if (sheet != null) {
-                                sheet.reloadIfShowing();
-                            }
-                            refreshImageSizesAsync();
-                            new AlertDialog.Builder(host.context())
-                                    .setTitle(R.string.imp_done_title)
-                                    .setMessage(message)
-                                    .setPositiveButton(R.string.about_ok_done, null)
-                                    .show();
-                        }
-                    });
-                } catch (final Exception e) {
-                    host.runOnUi(new Runnable() {
-                        @Override
-                        public void run() {
-                            host.hideProgress();
-                            //noinspection ResultOfMethodCallIgnored
-                            archive.delete();
-                            host.showError(host.context().getString(R.string.imp_failed), describe(e));
-                        }
-                    });
-                }
-            }
-        });
+        // 归档留在缓存里直到用户关闭任务：失败/取消后「重试」还要用它。
+        startImageTask(dev.dualterm.container.ImageTasks.Request.importCached(archive, refHint));
     }
 
     /** 与主界面同一个渲染入口（{@link dev.dualterm.util.ResException#describe}）。 */

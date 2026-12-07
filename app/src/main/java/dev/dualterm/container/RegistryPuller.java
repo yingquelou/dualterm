@@ -337,6 +337,7 @@ public final class RegistryPuller {
 
     private static String pullLocked(Context ctx, String input, ContainerRuntime.Progress progress)
             throws IOException {
+        TaskCancel.check();
         Ref ref = parseRef(input);
         String hub = Containers.hubMirror(ctx);
         boolean isHub = ref.host.isEmpty();
@@ -748,6 +749,7 @@ public final class RegistryPuller {
         String url = registryBase + repo + "/blobs/" + digest;
         String want = digest.startsWith("sha256:") ? digest.substring(7) : digest;
         for (int hop = 0; hop < 3; hop++) {
+            TaskCancel.check();
             HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setConnectTimeout(20000);
             conn.setReadTimeout(60000);
@@ -758,58 +760,61 @@ public final class RegistryPuller {
             if (token != null && url.startsWith(registryBase)) {
                 conn.setRequestProperty("Authorization", "Bearer " + token);
             }
-            int code = conn.getResponseCode();
-            if (code >= 300 && code < 400) {
-                String loc = conn.getHeaderField("Location");
-                conn.disconnect();
-                if (loc == null || loc.isEmpty()) {
-                    throw new ResException(Text.of(R.string.pull_err_redirect_no_loc));
-                }
-                url = new URL(new URL(url), loc).toString();
-                continue;
-            }
-            if (code != 200) {
-                String wwwAuth = conn.getHeaderField("WWW-Authenticate");
-                conn.disconnect();
-                throw httpError(code, Text.of(R.string.pull_what_layer_blob), wwwAuth);
-            }
+            TaskCancel.attach(conn);
             try {
-                MessageDigest md = MessageDigest.getInstance("SHA-256");
-                long total = conn.getContentLength();
-                Fs.ensureDir(dest.getParentFile());
-                long done = 0;
-                long lastReport = 0;
-                try (InputStream in = conn.getInputStream();
-                     OutputStream out = Files.newOutputStream(dest.toPath())) {
-                    byte[] buf = new byte[64 * 1024];
-                    int n;
-                    while ((n = in.read(buf)) > 0) {
-                        out.write(buf, 0, n);
-                        md.update(buf, 0, n);
-                        done += n;
-                        if (total > 0 && done - lastReport >= 1024 * 1024) {
-                            lastReport = done;
-                            report(progress, ctx.getString(R.string.pull_progress_bytes,
-                                    label, Containers.humanSize(done),
-                                    Containers.humanSize(total)));
+                int code = conn.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String loc = conn.getHeaderField("Location");
+                    if (loc == null || loc.isEmpty()) {
+                        throw new ResException(Text.of(R.string.pull_err_redirect_no_loc));
+                    }
+                    url = new URL(new URL(url), loc).toString();
+                    continue;
+                }
+                if (code != 200) {
+                    String wwwAuth = conn.getHeaderField("WWW-Authenticate");
+                    throw httpError(code, Text.of(R.string.pull_what_layer_blob), wwwAuth);
+                }
+                try {
+                    MessageDigest md = MessageDigest.getInstance("SHA-256");
+                    long total = conn.getContentLength();
+                    Fs.ensureDir(dest.getParentFile());
+                    long done = 0;
+                    long lastReport = 0;
+                    try (InputStream in = conn.getInputStream();
+                         OutputStream out = Files.newOutputStream(dest.toPath())) {
+                        byte[] buf = new byte[64 * 1024];
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            TaskCancel.check();
+                            out.write(buf, 0, n);
+                            md.update(buf, 0, n);
+                            done += n;
+                            if (total > 0 && done - lastReport >= 1024 * 1024) {
+                                lastReport = done;
+                                report(progress, ctx.getString(R.string.pull_progress_bytes,
+                                        label, Containers.humanSize(done),
+                                        Containers.humanSize(total)));
+                            }
                         }
                     }
+                    String hex = hex(md.digest());
+                    if (!hex.equals(want)) {
+                        //noinspection ResultOfMethodCallIgnored
+                        dest.delete();
+                        // want 来自 registry 的 digest，畸形值可能短于 12 字符，
+                        // 直接 substring(0,12) 会抛越界，把「校验不符」变成无头异常。
+                        int show = Math.min(12, want.length());
+                        throw new ResException(Text.of(R.string.pull_err_checksum, label,
+                                want.substring(0, show),
+                                hex.substring(0, Math.min(12, hex.length()))));
+                    }
+                    return;
+                } catch (java.security.NoSuchAlgorithmException e) {
+                    throw new ResException(Text.of(R.string.pull_err_no_sha256), e);
                 }
-                String hex = hex(md.digest());
-                if (!hex.equals(want)) {
-                    //noinspection ResultOfMethodCallIgnored
-                    dest.delete();
-                    // want 来自 registry 的 digest，畸形值可能短于 12 字符，
-                    // 直接 substring(0,12) 会抛越界，把「校验不符」变成无头异常。
-                    int show = Math.min(12, want.length());
-                    throw new ResException(Text.of(R.string.pull_err_checksum, label,
-                            want.substring(0, show),
-                            hex.substring(0, Math.min(12, hex.length()))));
-                }
-                return;
-            } catch (java.security.NoSuchAlgorithmException e) {
-                throw new ResException(Text.of(R.string.pull_err_no_sha256), e);
             } finally {
+                TaskCancel.detach(conn);
                 conn.disconnect();
             }
         }
@@ -820,6 +825,7 @@ public final class RegistryPuller {
 
     /** GET 文本应答，返回 {body, Content-Type}。 */
     private static String[] getForText(String url, String token, String accept) throws IOException {
+        TaskCancel.check();
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(30000);
@@ -830,27 +836,31 @@ public final class RegistryPuller {
         if (accept != null) {
             conn.setRequestProperty("Accept", accept);
         }
-        int code = conn.getResponseCode();
-        if (code != 200) {
-            String wwwAuth = conn.getHeaderField("WWW-Authenticate");
-            conn.disconnect();
-            throw httpError(code, Text.of(R.string.pull_what_query, url), wwwAuth);
-        }
-        String type = conn.getContentType();
-        StringBuilder out = new StringBuilder();
-        try (InputStream in = conn.getInputStream()) {
-            byte[] buf = new byte[16 * 1024];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                out.append(new String(buf, 0, n, "UTF-8"));
-                if (out.length() > 4 * 1024 * 1024) {
-                    throw new ResException(Text.of(R.string.pull_err_manifest_too_big));
+        TaskCancel.attach(conn);
+        try {
+            int code = conn.getResponseCode();
+            if (code != 200) {
+                String wwwAuth = conn.getHeaderField("WWW-Authenticate");
+                throw httpError(code, Text.of(R.string.pull_what_query, url), wwwAuth);
+            }
+            String type = conn.getContentType();
+            StringBuilder out = new StringBuilder();
+            try (InputStream in = conn.getInputStream()) {
+                byte[] buf = new byte[16 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    TaskCancel.check();
+                    out.append(new String(buf, 0, n, "UTF-8"));
+                    if (out.length() > 4 * 1024 * 1024) {
+                        throw new ResException(Text.of(R.string.pull_err_manifest_too_big));
+                    }
                 }
             }
+            return new String[]{out.toString(), type == null ? "" : type};
         } finally {
+            TaskCancel.detach(conn);
             conn.disconnect();
         }
-        return new String[]{out.toString(), type == null ? "" : type};
     }
 
     /** HTTP 状态码 → 用户可读的错误（Hub 对私有/不存在仓库回 401/404 掩盖存在性）。 */

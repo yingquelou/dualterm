@@ -11,6 +11,9 @@
     <!--
       状态行的一段：11sp 暗色、单行、默认隐藏。四条（尺寸 / 字号 / pid /
       待应用）各自成段，某一段的值变了只重绘它自己——见 activity_main.xml 的注释。
+
+      段间分隔只用空白：每段左侧留 10dp。GONE 的段不占位，所以可见段之间恰好留出
+      一段空隙，既不需要分隔符 View，也不会有「圆点跟着隐藏段漂移」的问题。
     -->
     <style name="StatusSegment">
         <item name="android:layout_width">wrap_content</item>
@@ -18,7 +21,20 @@
         <item name="android:singleLine">true</item>
         <item name="android:textColor">@color/text_dim</item>
         <item name="android:textSize">11sp</item>
+        <item name="android:paddingLeft">10dp</item>
         <item name="android:visibility">gone</item>
+    </style>
+
+    <!-- 镜像任务条上的小动作（取消 / 重试 / 关闭）：自绘文字按钮，不占 40dp 行高。 -->
+    <style name="TaskAction">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">32dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingLeft">10dp</item>
+        <item name="android:paddingRight">10dp</item>
+        <item name="android:textColor">@color/accent</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
     </style>
 
     <style name="BarButton" parent="android:Widget.Material.Button.Borderless">

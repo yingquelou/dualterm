@@ -10,9 +10,9 @@ import java.util.List;
 import java.util.Locale;
 
 import dev.dualterm.R;
-import dev.dualterm.container.ContainerRuntime;
 import dev.dualterm.container.Containers;
 import dev.dualterm.container.ImageImporter;
+import dev.dualterm.container.ImageTasks;
 import dev.dualterm.container.Ports;
 import dev.dualterm.container.StartConfig;
 import dev.dualterm.container.Volumes;
@@ -478,13 +478,19 @@ public final class DockerCli {
             return ctx.getString(R.string.cli_file_empty, path);
         }
         try {
-            ImageImporter.Result r = ImageImporter.importArchive(ctx, file, refHint,
-                    new ContainerRuntime.Progress() {
-                        @Override
-                        public void onProgress(String message) {
-                            note(message);
-                        }
-                    });
+            ImageTasks.Outcome out = ImageTasks.get(ctx).runBlocking(
+                    ImageTasks.Request.importArchive(file, refHint),
+                    message -> note(message));
+            if (out.busy) {
+                return out.message;
+            }
+            if (out.phase == ImageTasks.Phase.CANCELLED) {
+                return ctx.getString(R.string.task_cancelled);
+            }
+            if (out.phase != ImageTasks.Phase.DONE || out.result == null) {
+                return ctx.getString(R.string.cli_import_failed, out.message);
+            }
+            ImageImporter.Result r = out.result;
             StringBuilder sb = new StringBuilder();
             sb.append(ctx.getString(R.string.cli_import_format, r.format));
             if (r.layers > 1) {
@@ -564,12 +570,23 @@ public final class DockerCli {
             return ctx.getString(R.string.cli_usage_pull);
         }
         try {
-            // 写法归一化与 alpine/Hub 的分发都收在 Containers.pull，
-            // 控制台与 UI 拉取对话框共用同一条路；进度回显到控制台，
-            // 否则几十秒到几分钟的拉取只有一个「执行中…」
+            // 写法归一化与 alpine/Hub 的分发都收在 Containers.pull，控制台与 UI
+            // 拉取对话框共用同一条路；进度回显到控制台，否则几十秒到几分钟的
+            // 拉取只有一个「执行中…」。
             ProgressSink sink = progressSink;
-            String pulled = Containers.pull(ctx, args[0], sink == null ? null : sink::line);
-            return ctx.getString(R.string.cli_pulled, pulled);
+            ImageTasks.Outcome out = ImageTasks.get(ctx).runBlocking(
+                    ImageTasks.Request.pull(args[0]),
+                    sink == null ? null : message -> sink.line(message));
+            if (out.busy) {
+                return out.message;
+            }
+            if (out.phase == ImageTasks.Phase.DONE) {
+                return ctx.getString(R.string.cli_pulled, out.ref);
+            }
+            if (out.phase == ImageTasks.Phase.CANCELLED) {
+                return ctx.getString(R.string.task_cancelled);
+            }
+            return ctx.getString(R.string.cli_pull_failed, out.message);
         } catch (Exception e) {
             return ctx.getString(R.string.cli_pull_failed,
                     dev.dualterm.util.ResException.describe(ctx, e));

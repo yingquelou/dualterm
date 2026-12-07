@@ -23,6 +23,7 @@ import java.util.regex.Pattern;
 
 import dev.dualterm.R;
 import dev.dualterm.util.Fs;
+import dev.dualterm.util.PendingRestart;
 
 /**
  * 多容器 / 多镜像的元数据与文件布局。
@@ -501,6 +502,10 @@ public final class Containers {
         }
         Item out = swapIn(ctx, item, imageRef);
         setStartConfig(ctx, item.name, null);
+        // 登记里那条「启动配置待应用」描述的是旧配置；配置已被清回默认登录 shell，
+        // 它不再对应任何可应用的东西，留着就是一条消不掉的假提醒
+        PendingRestart.dropLabel(ctx, PendingRestart.scopeOf(item.name),
+                ctx.getResources().getResourceEntryName(R.string.pending_start_config));
         return out;
     }
 
@@ -617,6 +622,11 @@ public final class Containers {
         // 启动配置跟着容器走：删了容器留着配置，同名重建会继承一个用户已经忘掉的
         // 启动命令，那种「重建后行为变了」最难查
         prefs(ctx).edit().remove(cfgKey(name)).apply();
+        // 专属绑定同理：同名重建不该悄悄带回上一轮的挂载（全局绑定不动）
+        Volumes.clear(ctx, name);
+        // 待应用登记跟着容器走：容器没了，它名下的改动永远没有「应用」的机会，
+        // 留着只会在状态行常驻一条永远点不掉的假提醒
+        PendingRestart.dropScope(ctx, PendingRestart.scopeOf(name));
         // 同名重建不该继承旧容器声明的端口
         Ports.clear(ctx, name);
         if (name.equals(activeName(ctx))) {
@@ -913,6 +923,7 @@ public final class Containers {
      * 公共 registry）。分发收在这里，两个入口不用各写一份。
      */
     public static String pull(Context ctx, String tag, ContainerRuntime.Progress progress) throws IOException {
+        TaskCancel.check();
         // 容忍 UI/CLI 传进来的各种写法：3.22 / alpine:3.22 / alpine
         String t = tag == null ? "" : tag.trim();
         if (t.startsWith("alpine:")) {
@@ -981,9 +992,11 @@ public final class Containers {
         }
 
         report(progress, ctx.getString(R.string.container_downloading, bestFile));
+        TaskCancel.check();
         File tmp = new File(ctx.getCacheDir(), bestFile);
         download(ctx, base + bestFile, tmp);
 
+        TaskCancel.check();
         report(progress, ctx.getString(R.string.container_unpacking));
         Fs.ensureDir(target);
         try (InputStream in = Files.newInputStream(tmp.toPath())) {
@@ -992,6 +1005,7 @@ public final class Containers {
         //noinspection ResultOfMethodCallIgnored
         tmp.delete();
 
+        TaskCancel.check();
         // 下载源目录选对了也可能被 CDN/代理串味，落地后按 ELF 头再核一次架构，
         // 免得注册一个跑不起来的镜像（用户只会看到 proot 里 exec 失败）。
         String actual = ImageImporter.detectArch(target);
@@ -1001,6 +1015,7 @@ public final class Containers {
             throw new IOException(ctx.getString(R.string.container_arch_downloaded, actual, abi, want));
         }
 
+        TaskCancel.check();
         finalizeImage(ctx, ref, target, progress);
         return ref;
     }
@@ -1060,51 +1075,62 @@ public final class Containers {
     }
 
     private static String httpText(String url) throws IOException {
+        TaskCancel.check();
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(20000);
         conn.setRequestProperty("User-Agent", "dualterm");
-        int code = conn.getResponseCode();
-        if (code != 200) {
-            conn.disconnect();
-            // JDK 在 404 时抛的 FileNotFoundException 只有 URL 当消息，看不出是「版本不存在」
-            throw new IOException("HTTP " + code + " " + url);
-        }
-        try (InputStream in = conn.getInputStream()) {
-            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[16 * 1024];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
-                if (out.size() > 2 * 1024 * 1024) {
-                    break;
-                }
+        TaskCancel.attach(conn);
+        try {
+            int code = conn.getResponseCode();
+            if (code != 200) {
+                // JDK 在 404 时抛的 FileNotFoundException 只有 URL 当消息，看不出是「版本不存在」
+                throw new IOException("HTTP " + code + " " + url);
             }
-            return new String(out.toByteArray(), "UTF-8");
+            try (InputStream in = conn.getInputStream()) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[16 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    TaskCancel.check();
+                    out.write(buf, 0, n);
+                    if (out.size() > 2 * 1024 * 1024) {
+                        break;
+                    }
+                }
+                return new String(out.toByteArray(), "UTF-8");
+            }
         } finally {
+            TaskCancel.detach(conn);
             conn.disconnect();
         }
     }
 
     private static void download(Context ctx, String url, File dest) throws IOException {
+        TaskCancel.check();
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setConnectTimeout(20000);
         conn.setReadTimeout(60000);
         conn.setRequestProperty("User-Agent", "dualterm");
         conn.setInstanceFollowRedirects(true);
-        int code = conn.getResponseCode();
-        if (code != 200) {
-            throw new IOException(ctx.getString(R.string.container_http_failed, code, url));
-        }
-        Fs.ensureDir(dest.getParentFile());
-        try (InputStream in = conn.getInputStream();
-             OutputStream out = Files.newOutputStream(dest.toPath())) {
-            byte[] buf = new byte[64 * 1024];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
+        TaskCancel.attach(conn);
+        try {
+            int code = conn.getResponseCode();
+            if (code != 200) {
+                throw new IOException(ctx.getString(R.string.container_http_failed, code, url));
+            }
+            Fs.ensureDir(dest.getParentFile());
+            try (InputStream in = conn.getInputStream();
+                 OutputStream out = Files.newOutputStream(dest.toPath())) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    TaskCancel.check();
+                    out.write(buf, 0, n);
+                }
             }
         } finally {
+            TaskCancel.detach(conn);
             conn.disconnect();
         }
     }

@@ -61,6 +61,7 @@ public final class TarGzExtractor {
         InputStream in = decompress(source);
         try {
             while (readFully(in, header, 512)) {
+                TaskCancel.check();
                 if (isZeroBlock(header)) {
                     break;
                 }
@@ -120,6 +121,7 @@ public final class TarGzExtractor {
         InputStream in = decompress(source);
         try {
             while (readFully(in, header, 512)) {
+                TaskCancel.check();
                 if (isZeroBlock(header)) {
                     break;
                 }
@@ -274,6 +276,7 @@ public final class TarGzExtractor {
         try (FileOutputStream fos = new FileOutputStream(out)) {
             long remaining = size;
             while (remaining > 0) {
+                TaskCancel.check();
                 int want = (int) Math.min(buf.length, remaining);
                 int n = in.read(buf, 0, want);
                 if (n < 0) {
