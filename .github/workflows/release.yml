@@ -31,16 +31,17 @@ jobs:
           # 全量历史：生成 Release 说明要按 tag 取区间提交，浅克隆拿不到
           fetch-depth: 0
 
-      # JDK 钉到 17.0.2，与 tools/build.sh 默认的 .toolchain/jdk 同一版本。
-      # 不钉的代价实测过：12-07 那版 3.14.0 是 CI 用 Temurin 17 最新补丁版编的，
-      # javac 与本机 17.0.2 差一个补丁，R8 少合并 3 个类，dex 少 1,068 字节
-      # （压缩后 551），体积账就成了「本地 127,184 / CI 126,633」，两边都对不上账本。
-      # 与 proot 钉版本是同一个道理，见 tools/apk-budget.tsv 文件头。
+      # JDK 不钉补丁版：3.14.1 时试过钉到 17.0.2（与本机 .toolchain 同版本），
+      # CI 日志确认装上 17.0.2+8，dex 仍是 126,633、与未钉时逐字节相同——
+      # 说明补丁版不改变产物。跨平台那 1KB 差异仍未归因（本机 Windows + Oracle、
+      # CI Linux + Temurin），钉了只会留下一个没有依据的约束，故回退。
+      # 账本记本机、CI 稳定低约 564 字节的由来，见 tools/apk-budget.tsv 与
+      # docs/dev/decisions/2026-12.md 第 42 节。
       - name: 装 JDK 17
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17.0.2'
+          java-version: '17'
           cache: gradle
 
       # ubuntu-latest 自带 Android SDK 与 ANDROID_HOME，不引 setup-android：
