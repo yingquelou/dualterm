@@ -34,11 +34,12 @@ ALPINE_VERSION="${ALPINE_VERSION:-3.20.3}"
 # 三个运行时包的版本钉死。Termux 源只保留最新版：上游一升级，CI 拉到的 proot 就变，
 # 体积账本立刻对不上——2026-12-06 发 v3.13.0 时就撞上了，5.1.107.102 → .104，
 # 两个 ABI 合计多吃 31.8KB，release 在「校验产物」这一步红掉。
+# 2026-12-12 又撞一次：.104 被上游清掉，只剩 .105（发 3.14.1 时）。
 #
-# 钉住版本后，本地与 CI 拿到的是同一份二进制，「账本 602,593」才可复现。
+# 钉住版本后，本地与 CI 拿到的是同一份二进制，「账本 613,349」才可复现。
 # 升级流程：改这里 → 重跑脚本换掉 jniLibs → 看 tools/apk-budget.tsv 差多少 →
 # 在提交信息里写清这笔体积买到了什么（上游修了什么、多了什么功能）。
-PROOT_VERSION="${PROOT_VERSION:-5.1.107.104}"
+PROOT_VERSION="${PROOT_VERSION:-5.1.107.105}"
 LIBTALLOC_VERSION="${LIBTALLOC_VERSION:-2.5.0}"
 LIBSHMEM_VERSION="${LIBSHMEM_VERSION:-0.7}"
 

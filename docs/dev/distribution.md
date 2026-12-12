@@ -32,7 +32,7 @@
 | 不得未经显式同意下载可执行文件 | 容器镜像是用户主动 `docker pull` 触发 | 通过（需在应用内与描述里写明） |
 | 独立包名、仓库可公开访问 | `dev.dualterm`，GitHub 公开 | 通过 |
 | Fastlane 元数据 | en-US + zh-CN 两套（图标、截图、changelog 齐） | 通过 |
-| 版本 tag 与 versionCode 对应 | `v3.14.0` / `31400` | 通过 |
+| 版本 tag 与 versionCode 对应 | `v3.14.1` / `31401` | 通过 |
 
 NDK 版本钉死不是障碍：F-Droid buildserver 会按 `ndkVersion` 现场装包，构建日志里已有 `28.2.13676358` 的安装记录。`compileSdk 36` 也在其构建工具覆盖范围内，属于"跑一次才知道"的小风险，不是政策门槛。
 

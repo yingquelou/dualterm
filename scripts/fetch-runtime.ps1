@@ -33,7 +33,7 @@ param(
     [string]$AlpineVersion = '3.20.3',
     # 与 fetch-runtime.sh 的 PROOT_VERSION 保持一致。Termux 源只留最新版，
     # 不钉住的话 CI 拉到新版、本地还留着旧文件，体积账本就会「本地平、CI 红」。
-    [string]$ProotVersion = '5.1.107.104'
+    [string]$ProotVersion = '5.1.107.105'
 )
 
 $ErrorActionPreference = 'Stop'

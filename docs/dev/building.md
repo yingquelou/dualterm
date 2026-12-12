@@ -4,7 +4,7 @@
 
 JDK 17、Android SDK（compileSdk / targetSdk 36）、Build Tools 36.0.0、NDK 28.2.13676358、CMake 3.22.1、AGP 8.13.2、Gradle 8.14.8。AGP 与应用配置见 `app/build.gradle`。
 
-> **版本链为什么钉死**：AGP 8.x 硬性要求 JDK 17（AGP 7.x 才用 11），Gradle 8.14.8 是修掉 8.7 那一批已公开安全公告的 8.14 末版；AGP 8.2 只支持到 API 34，要 `compileSdk 36` 必须升 8.13。JDK 无需跟着升——17 是 AGP 8.x/9.x 共同的硬性版本，Java 字节码经 D8 转 dex 后与构建 JDK 无关。
+> **版本链为什么钉死**：AGP 8.x 硬性要求 JDK 17（AGP 7.x 才用 11），Gradle 8.14.8 是修掉 8.7 那一批已公开安全公告的 8.14 末版；AGP 8.2 只支持到 API 34，要 `compileSdk 36` 必须升 8.13。JDK 钉的是 **17.0.2**（含补丁版）：`javac` 补丁版不同会改字节码，R8 的类合并随之变化——2026-12-12 实测本地 17.0.2 与 CI 的 Temurin 17 最新补丁版差 3 个类、dex 差 1,068 字节（压缩后 551），体积账跨机器就对不上。两处 workflow 现在都写 `java-version: '17.0.2'`，见 [decisions 第 42 节](decisions/2026-12.md)。
 
 **16KB 页对齐**：Android 15+ 有 16KB 内存页设备，ELF 的 `PT_LOAD` 必须按 0x4000 对齐，否则 so 加载失败。NDK r28 默认已按 16KB 链接，`app/src/main/cpp/CMakeLists.txt` 又显式加了 `-Wl,-z,max-page-size=16384` 双保险。发布前用 `python3 tools/check_16k_align.py <apk>` 校验（CI 也有同一步）；注意 `useLegacyPackaging true` 下决定因素是 ELF 内的 `p_align`，不是 zipalign 的条目偏移。
 
