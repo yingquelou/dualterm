@@ -27,7 +27,7 @@
 | 运行时 | 只有 PRoot；不引入第二套隔离，不自建用户态 | 通用内核没编用户命名空间、应用 seccomp 拦 `mount`/`chroot`、AVF 只给系统应用 | 换实现等于换产品，见 decisions 第 24 节 |
 | 体积 | 按体积账本（第三节第 3 条）逐桶记账，涨要有出处；不为便利引入 UI 库 | 0.6MB 是卖点，涨到多少都不是卖点 | 2026-11-28 那次 1.99MB：没人说得清涨在哪 |
 | 依赖 | 新增依赖必须「被深度使用」，只取一两个类不算 | 三个库换两个控件不值 | 供应链、体积、许可三重成本 |
-| 渠道 | GitHub Releases + IzzyOnDroid；F-Droid 主库、Play、国内商店不做 | 见 [distribution.md](distribution.md) | 要进主库只能阉割功能（无容器 flavor）或长期自编 proot，两条都不值 |
+| 渠道 | GitHub Releases（+ Obtainium）；IzzyOnDroid 因 AI 政策暂缓；F-Droid 主库、Play、国内商店不做 | 见 [distribution.md](distribution.md) | Izzy 要求「代码本身不含 LLM 输出」，本项目不成立；主库则只能阉割功能或长期自编 proot |
 | 许可 | MIT + 第三方声明；proot / talloc 单独列 | GPL/LGPL 的分发义务 | 合规风险，F-Droid 评审必查 |
 | 权限 | 只声明必需；容器、存储、联网都是用户主动行为 | Play/Accrescent 的否决点都在这 | 商店信任与上架资格 |
 | 数据 | 备份只做「变更层」；rootfs 不落外置存储 | FUSE 无可执行语义（proot loader 要 `mmap(PROT_EXEC)`）；全量 tar 与容器体量同阶 | 见 [decisions 第 26 节](decisions/2026-12.md) |

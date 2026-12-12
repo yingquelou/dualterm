@@ -7,7 +7,7 @@
 | 渠道 | 结论 | 主要卡点 | 备注 |
 |---|---|---|---|
 | GitHub Releases（现状） | 主渠道 | 无 | 全量包、签名自持、可回滚 |
-| IzzyOnDroid | **待提交** | 无（素材已就绪，需维护者账号发一次 issue） | 直接分发开发者签名 APK，几天内可上 |
+| IzzyOnDroid | **暂缓（AI 政策）** | 政策要求「代码本身不含 LLM 输出」，本项目代码大量 AI 生成 | 见下「二、IzzyOnDroid」 |
 | F-Droid 主库 | **不做** | jniLibs 里 4 个预编译 `.so`；绕开的两条路一条阉割、一条周级维护 | 违背「不阉割」「不背长期成本」两条底线，见下 |
 | Google Play | 不做 | 下载执行代码 + 全盘存储权限申报 | targetSdk 已达标，卡在政策 |
 | Accrescent | 排除 | 明令禁止 root 功能 | 且开发者白名单未开放 |
@@ -59,14 +59,26 @@ F-Droid 只允许少数几种预编译二进制（Debian main、可信 Maven 仓
 
 ## 二、IzzyOnDroid
 
-定位是第三方 F-Droid 兼容仓库，直接收录开发者自己签名、发布在 GitHub tagged release 上的 APK，每天抓一次更新。对本项目几乎是量身定做：
+定位是第三方 F-Droid 兼容仓库，直接收录开发者自己签名、发布在 GitHub tagged release 上的 APK，每天抓一次更新。技术条件本来几乎量身定做：
 
-- 符合项：MIT、无追踪器、GitHub Release 有 APK 资产、单包 421KB（上限 30MB）、包名唯一、有长期维护意图。
-- 预编译 proot 不构成拒绝理由：其政策对非自由组件按 Anti-Feature 披露而非一律拒绝，而 proot / talloc 本身就是自由软件——申请时主动说明即可，不要等对方来问。
+- 符合项：MIT、无追踪器、GitHub Release 有 APK 资产、单包 612KB（上限 30MB）、包名唯一、有长期维护意图。
+- 预编译 proot 不构成拒绝理由：其政策对非自由组件按 Anti-Feature 披露而非一律拒绝，而 proot / talloc 本身就是自由软件。
 - 更新链路零成本：`release.yml` 现有的 `dualterm-<版本>.apk` + `SHA256SUMS` 命名正好被它识别。
-- 与 GitHub 包同签名，用户可以在两个来源之间无缝升级，这是它比 F-Droid 主库更省事的地方。
+- 与 GitHub 包同签名，用户可以在两个来源之间无缝升级。
 
-要准备的东西已全部就绪：fastlane 元数据（见第四节）、`THIRD_PARTY_NOTICES.md`；申请时附一句"容器模式会在用户主动操作下下载镜像"的说明即可。
+**结论：暂缓提交（2026-12-12 复核）。** 其 `App Inclusion Policy` 的 AI 一节是硬门槛：
+
+> We are strongly opposed to apps which are fully or in part created by generative AI tools.
+> … Vibe-coded apps will be rejected.
+> … Readme, Changelogs and similar documentation files are allowed to include LLM-generated
+> texts, but the code itself should be free of it.
+> … Any lack of transparency discovered by us, can lead to the project being degraded to rejected state.
+
+本项目 Java / C / 脚本大量为 AI 生成后经人工审阅，「代码本身不含 LLM 输出」不成立。三条绕法都不通：调低披露级别是欺骗；删掉 AI 披露会在 issue 里留痕且同样违规；「先混进去」无效——它每天抓 release，后续版本仍会被审。照实提交等于自证不合规，被拒后留下公开记录，反而抬高将来政策松动时重新申请的成本。
+
+**素材保留**：`fastlane/metadata/android/{en-US,zh-CN}/` 两套（512×512 图标、两张 900×1834 截图、changelog）与 `THIRD_PARTY_NOTICES.md` 都是通用资产，将来政策变化或走其它渠道可直接用；issue 稿与逐条对照留在本地，不提交。
+
+**重新评估的触发条件**：其 AI 政策为「人工审阅过的 AI 辅助代码」开出可操作通道，或本项目核心代码重写到不含 AI 输出。二者都未出现前不投。
 
 ## 三、其它渠道
 
@@ -100,6 +112,6 @@ F-Droid 只允许少数几种预编译二进制（Debian main、可信 Maven 仓
 ## 五、建议路线
 
 1. 补 fastlane 元数据 + `THIRD_PARTY_NOTICES.md` + README 分发说明（已完成）；
-2. 提 IzzyOnDroid（一个 issue，附上"预编译 proot 的来源与许可"说明）；
+2. IzzyOnDroid 暂缓（AI 政策门槛，见第二节），不投；
 3. F-Droid 主库不做：方案 A 是阉割，方案 B 是周级维护，两条都不符合判据；只有上游政策给预编译二进制留出正式通道时才重新评估；
 4. Play、Accrescent、国内商店不做；酷安只做曝光。
