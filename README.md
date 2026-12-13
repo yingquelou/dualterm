@@ -34,9 +34,9 @@ Android 终端模拟器。一个 APK 提供两种会话模式：
 ## 从源码构建
 
 ```bash
-# 容器运行时（可选，只影响容器模式）
-bash scripts/fetch-runtime.sh                      # Linux / macOS / Git Bash
-powershell -ExecutionPolicy Bypass -File scripts\fetch-runtime.ps1   # Windows
+# 容器运行时（可选，只影响容器模式；正式包会在打包时自动准备）
+./gradlew prepareRuntimeLibs        # 两个真机 ABI：arm64-v8a / armeabi-v7a
+./gradlew prepareRuntimeArm64       # 也可以只准备一个：Arm64 / Armv7
 
 ./gradlew assembleDebug
 ```

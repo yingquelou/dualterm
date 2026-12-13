@@ -17,7 +17,7 @@
 |---|---|---|
 | 零第三方依赖 | `bash tools/check-zero-deps.sh` | 「只取一两个类」让 APK 从 526KB 回到 1.9MB |
 | 文档链接与锚点 | `python3 tools/check_docs.py --verbose` | 拆分、改名后留下死链（2026-12 一次查出 8 处） |
-| 桌面回归九套 | `bash tools/run-desktop-tests.sh` | 逻辑回归；此前只在打 tag 时跑。`R` 由脚本按 `strings.xml` 生成桩（存储层的错误消息也要进资源，否则 i18n 门禁会红） |
+| 桌面回归九套 | `./gradlew desktopTest`（内部就是 `tools/run-desktop-tests.sh`） | 逻辑回归；此前只在打 tag 时跑。`R` 由脚本按 `strings.xml` 生成桩（存储层的错误消息也要进资源，否则 i18n 门禁会红） |
 | 多语言基线 | `python3 tools/check_i18n.py` | 新写死一条中文界面文案；语言目录缺键（中文设备会显示英文且不报错）。规则见 [decisions 第 34 节](decisions/2026-12.md) |
 | APK 体积在账本内 | `python3 tools/check_apk_budget.py app/build/outputs/apk/release/app-release.apk` | 某一桶悄悄涨了没人说得清；账本在 `tools/apk-budget.tsv`，规则见 [scope.md](scope.md) 第三节第 3 条 |
 

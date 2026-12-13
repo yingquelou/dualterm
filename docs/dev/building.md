@@ -4,11 +4,12 @@
 
 JDK 17、Android SDK（compileSdk / targetSdk 36）、Build Tools 36.0.0、NDK 28.2.13676358、CMake 3.22.1、AGP 8.13.2、Gradle 8.14.8。AGP 与应用配置见 `app/build.gradle`。
 
-> **版本链为什么钉死**：AGP 8.x 硬性要求 JDK 17（AGP 7.x 才用 11），Gradle 8.14.8 是修掉 8.7 那一批已公开安全公告的 8.14 末版；AGP 8.2 只支持到 API 34，要 `compileSdk 36` 必须升 8.13。JDK 只需 17，**不钉补丁版**：3.14.1 时试过钉到 17.0.2 并复验，CI 的 dex 与未钉时逐字节相同。
+> **版本链为什么钉死**：AGP 8.x 硬性要求 JDK 17（AGP 7.x 才用 11），Gradle 8.14.8 是修掉 8.7 那一批已公开安全公告的 8.14 末版；AGP 8.2 只支持到 API 34，要 `compileSdk 36` 必须升 8.13。**用哪个 JDK 编由 Gradle 管**：`app/build.gradle` 的 `java.toolchain` 声明 17，候选路径在 `gradle.properties` 的 `org.gradle.java.installations.paths`（指向仓库内 `.toolchain/jdk/jdk-17.0.2`；CI 上没有这个目录，忽略后由 `setup-java` 的 `JAVA_HOME` 提供 17）。**不要用环境里的 `JAVA_HOME` 决定编译器**——本机全局是 JDK 25，曾因此让本地包的 dex 比 CI 多 1,068 字节，见 [decisions 第 42 节](decisions/2026-12.md)。
 >
-> 要留意的是**跨平台差**：同一份源码，本机（Windows + Oracle 17.0.2）与 CI（Linux + Temurin 17）构建出的包稳定差约 564 字节，集中在 dex（未压缩 1,068、压缩后 551），另有 lib 两桶各 8 字节。`apk-budget.tsv` 按本机记账，CI 因此落在预算内；差异成因尚未归因（补丁版已排除），见 [decisions 第 42 节](decisions/2026-12.md)。
+> 钉 toolchain 之后本机与 CI 逐桶一致：dex 同为 126,633（未压缩 252,968），整包 612,801 vs
+> 612,785，只差 lib 两桶各 8 字节的压缩抖动。`apk-budget.tsv` 按本机记账，CI 落在预算内。
 
-**16KB 页对齐**：Android 15+ 有 16KB 内存页设备，ELF 的 `PT_LOAD` 必须按 0x4000 对齐，否则 so 加载失败。NDK r28 默认已按 16KB 链接，`app/src/main/cpp/CMakeLists.txt` 又显式加了 `-Wl,-z,max-page-size=16384` 双保险。发布前用 `python3 tools/check_16k_align.py <apk>` 校验（CI 也有同一步）；注意 `useLegacyPackaging true` 下决定因素是 ELF 内的 `p_align`，不是 zipalign 的条目偏移。
+**16KB 页对齐**：Android 15+ 有 16KB 内存页设备，ELF 的 `PT_LOAD` 必须按 0x4000 对齐，否则 so 加载失败。NDK r28 默认已按 16KB 链接，`app/src/main/cpp/CMakeLists.txt` 又显式加了 `-Wl,-z,max-page-size=16384` 双保险。`./gradlew checkReleaseApk` 会跑这一项（正式包三项校验之一）；注意 `useLegacyPackaging true` 下决定因素是 ELF 内的 `p_align`，不是 zipalign 的条目偏移。
 
 ## 构建
 
@@ -17,45 +18,58 @@ JDK 17、Android SDK（compileSdk / targetSdk 36）、Build Tools 36.0.0、NDK 2
 #    Android Studio → Open → dualterm/（首次 Sync 会提示安装 NDK 与 CMake，同意即可）
 
 # 2. 准备容器运行时（只影响容器模式；不跑也能编译，本地模式照常可用）
-powershell -ExecutionPolicy Bypass -File scripts\fetch-runtime.ps1     # Windows
-bash scripts/fetch-runtime.sh                                          # Linux / macOS / Git Bash
+./gradlew prepareRuntimeLibs        # 两个真机 ABI：arm64-v8a / armeabi-v7a
+./gradlew prepareRuntimeArmv7       # 也可以只准备一个：prepareRuntimeArm64 / Armv7
 #    → proot / loader / 依赖库 落进 app/src/main/jniLibs/<abi>/
 #    → rootfs pack 默认不下载、不进包：镜像由应用内 docker pull / 导入 tar 获得
-#      需要离线调试包时显式 WITH_ROOTFS=1 再跑脚本，Alpine minirootfs 才会落到
-#      app/src/main/assets/runtime/rootfs-<abi>.pack
+#      需要离线调试包时：WITH_ROOTFS=1 bash scripts/fetch-runtime.sh <abi>
+#    → 产物在、脚本没改时任务是 UP-TO-DATE，不会每次重下
 
-# 3. 出包（唯一入口：tools/build.sh，自己把 JDK / 缓存 / SDK 指好）
+# 3. 出包（入口仍是 tools/build.sh：Gradle 决定不了的那几件环境变量由它兜）
 bash tools/build.sh debug          # → app/build/outputs/apk/debug/app-debug.apk
 bash tools/build.sh release        # → app/build/outputs/apk/release/app-release.apk
 bash tools/build.sh clean          # 只清 app/build，不动 .toolchain 里的缓存
 ```
 
-运行时脚本默认准备单一 ABI（脚本参数可指定 `arm64-v8a` / `armeabi-v7a` / `x86_64`）；
-发布流水线只准备两个真机 ABI（见下文「流水线四件事」）。
+`assembleRelease` 自己会带上运行时准备（任务挂在 `mergeReleaseJniLibFolders` 之前），所以
+第 2 步对正式包是可选的；debug 变体不挂——它还要 x86_64（模拟器专用），而 debug 是迭代
+产物，缺运行时只是降级（[limitations](../limitations.md) 第 6 条）。
 
-**为什么不用 `./gradlew` 直接跑**：构建需要 `JAVA_HOME`、`GRADLE_USER_HOME`、
-`ANDROID_HOME` 三个变量，漏掉 `GRADLE_USER_HOME` 这一个，wrapper 就会去
-`services.gradle.org` 下 Gradle 8.14.8（130MB），AGP 8.13.2 等插件也会重新联网解析。
-网络受限时**不报错、十几分钟没有一个字**——2026-12-06 实测过：15 分钟只下到 14MB
-（`~/.gradle/wrapper/dists/gradle-8.14.8-bin/*/gradle-8.14.8-bin.zip.part`），编译一步
-都没走，人却以为「这台机器编译变慢了」。
+## 谁在管构建生命周期
 
-`tools/build.sh` 做四件事：定位 JDK 17 / 暖缓存 / SDK；**核对分发包与 AGP 是否真的
-在缓存里**（不在就当场停下，不让你白等）；默认加 `--offline`（本仓库零第三方依赖、
-版本全固定，联网只在首次拉分发和插件时有用）；每 30 秒打一行心跳，长时间无新增输出
-时一眼能判断是不是在联网。
+构建、打包、校验都由 Gradle 任务驱动，清单在 `gradle/lifecycle.gradle`（取舍见
+[decisions 第 43 节](decisions/2026-12.md)）。脚本只保留 Gradle 确实没有机制的部分：
 
-`gradlew` 本身也加了同一道预检：`GRADLE_USER_HOME` 里没有本次要用的分发包时直接
-退出并打印两条出路（`tools/build.sh` 或 `DT_BUILD_ONLINE=1`）。CI 用 `CI` 变量跳过
-这道闸，显式联网用 `DT_BUILD_ONLINE=1` 跳过。
+| 要做的事 | 命令 | 谁在做 |
+|---|---|---|
+| 容器运行时进 `jniLibs` | `./gradlew prepareRuntimeLibs` | `Exec` 调 `scripts/fetch-runtime.sh`；重做与否由 inputs/outputs 判 |
+| 出正式包 | `bash tools/build.sh release` | Gradle 出包；环境引导见下节 |
+| 正式包三项校验（体积账 / 16KB 对齐 / 包内 ABI 清单） | `./gradlew checkReleaseApk` | AGP artifact API 给 APK 路径 + `ZipFile` 查清单 + 两个 python 脚本判定 |
+| 本地门禁（零依赖 / 文档 / i18n / 九套回归） | `./gradlew verify` | 四个任务的合集，脚本仍是唯一实现 |
+| CI | `.github/workflows/ci.yml` 的 `./gradlew verify` | 同一条命令，不再各写一份 |
+
+**为什么还需要 `tools/build.sh`**：`GRADLE_USER_HOME` 必须在 wrapper 启动**之前**定下来（它决定
+wrapper 去哪找分发包），那时还没有构建脚本可执行，Gradle 无法参与。漏掉它，wrapper 会去
+`services.gradle.org` 下 130MB 的 Gradle 8.14.8，AGP 8.13.2 等插件也会重新联网解析；网络受限时
+**不报错、十几分钟没有一个字**——2026-12-06 实测过：15 分钟只下到 14MB 的 `.part`，编译一步
+都没走。所以入口脚本只做四件 Gradle 管不了的事：定位 JDK 17 / 暖缓存 / SDK；核对分发包与
+AGP 真在缓存里（不在就当场停下，不让你白等）；默认 `--offline`；每 30 秒打一行心跳。它同时把
+`-Dorg.gradle.java.home` 传给 Gradle，让守护进程也落在 17（环境里的 `JAVA_HOME` 是 25，见
+[decisions 第 42 节](decisions/2026-12.md)）。
+
+`gradlew` 本身也加了同一道预检：`GRADLE_USER_HOME` 里没有本次要用的分发包时直接退出并打印
+两条出路（`tools/build.sh` 或 `DT_BUILD_ONLINE=1`）。CI 用 `CI` 变量跳过这道闸，显式联网用
+`DT_BUILD_ONLINE=1` 跳过。
 
 > 换机器或清过缓存后第一次构建仍需要联网把分发与依赖拉全：`DT_BUILD_ONLINE=1 bash tools/build.sh debug`。
 > `.toolchain/` 不进版本库。`ANDROID_HOME` 取 `local.properties` 的 `sdk.dir` 或 `ANDROID_HOME` 环境变量。
+> 换 JDK 出包用 `DT_JAVA_HOME=/path/to/jdk bash tools/build.sh release`，同时要改
+> `gradle.properties` 里 toolchain 的候选路径，否则 javac 与守护进程会分家。
 
 ## 测试
 
 桌面回归九套、真机冒烟与人工手测的分工、跑法与结果归档，统一在 [testing.md](testing.md)。
-发布流水线在打包前会跑全九套桌面回归，任一失败即中止。
+发布流水线在打包前会跑九套桌面回归（`./gradlew verify` 的一部分），任一失败即中止。
 
 ## 发布
 
@@ -70,24 +84,22 @@ git push origin v3.6.0
 
 流水线四件事：
 
-1. 用 `scripts/fetch-runtime.sh` 拉两个真机 ABI（`arm64-v8a` / `armeabi-v7a`）的 proot
-   运行时（二进制不入库，见 `.gitignore`；不拉就会产出「能安装、但容器模式一进就报缺
-   运行时」的包）。正式包不含 `x86_64`，那份只在 debug 旁路包里，故流水线不必拉。
-   rootfs 不进包，镜像由用户在应用内 `docker pull` / 导入 tar 获取
-   包的版本在脚本顶部钉死（`PROOT_VERSION` / `LIBTALLOC_VERSION` / `LIBSHMEM_VERSION`），
-   Termux 索引里的文件对不上就停下报错。升级运行时是显式动作：改版本号、换 `jniLibs`、
-   按新体积重记 `tools/apk-budget.tsv`，见
-   [decisions 第 37 节](decisions/2026-12.md)
-2. 跑九套桌面回归：EmuTest / TarTest / ImportTest / RegistryTest / SecTest / PortsTest /
-   KbdTest / CfgTest / PathTest
-3. `assembleRelease`，产物重命名为 `dualterm-<版本>.apk`，并附 `SHA256SUMS` 与
-   `BUILDINFO.txt`（由 `tools/make-buildinfo.sh` 生成：commit / tag / worktree 是否干净 /
-   JDK / Gradle / platform / build-tools / NDK / APK 摘要 / 两个 ABI 的 proot 指纹）。
-   审核方与半年后的自己都要用它确认「这份 APK 的出处」；worktree 为 dirty 时说明
-   同一 commit 也无法复现
-4. 校验 APK 内两个 ABI 的 `libproot.so` 都在，缺失即失败；同时**反向**校验包里没有
-   `lib/x86_64/`（正式包不该有，出现说明 `build.gradle` 的 `onVariants` 被删了）；
-   并用 `tools/check_16k_align.py` 校验 64 位 so 的 `PT_LOAD` 16KB 页对齐，不合格即失败
+1. `./gradlew verify`：零依赖、文档链接、i18n 基线与九套桌面回归（`checkZeroDeps` /
+   `checkDocs` / `checkI18n` / `desktopTest` 的合集）
+2. `./gradlew assembleRelease`：出包。**运行时不用单独准备**——`assembleRelease` 依赖
+   `prepareRuntimeLibs`，由它按两个真机 ABI 调 `scripts/fetch-runtime.sh`（二进制不入库，
+   见 `.gitignore`；不准备就会产出「能安装、但容器模式一进就报缺运行时」的包）。正式包不含
+   `x86_64`，那份只在 debug 旁路包里，故任务也只拉两个 ABI。包的版本钉在脚本顶部
+   （`PROOT_VERSION` / `LIBTALLOC_VERSION` / `LIBSHMEM_VERSION`），Termux 索引里的文件对不上
+   就停下报错。升级运行时是显式动作：改版本号 → 重跑 `./gradlew prepareRuntimeLibs` →
+   按新体积重记 `tools/apk-budget.tsv`，见 [decisions 第 37 节](decisions/2026-12.md)
+3. 产物重命名为 `dualterm-<版本>.apk`，并附 `SHA256SUMS` 与 `BUILDINFO.txt`（由
+   `tools/make-buildinfo.sh` 生成：commit / tag / worktree 是否干净 / JDK / Gradle / platform /
+   build-tools / NDK / APK 摘要 / 两个 ABI 的 proot 指纹）。审核方与半年后的自己都要用它确认
+   「这份 APK 的出处」；worktree 为 dirty 时说明同一 commit 也无法复现
+4. `./gradlew checkReleaseApk`：三项校验——体积账（`check_apk_budget.py`）、64 位 so 的
+   `PT_LOAD` 16KB 页对齐（`check_16k_align.py`）、包内 ABI 清单（两个真机 ABI 的 `libproot.so`
+   必须在、`lib/x86_64/` 必须不在）。APK 路径来自 AGP 的 artifact API，不写死输出目录
 
 Release 说明由流水线按 tag 区间生成（`上一个 tag..本次 tag` 的提交列表），不使用 `--generate-notes`：后者在没有上一个 Release 时只输出一行 Full Changelog，首个发布会等于没有变更说明。同一 tag 重跑时会补传产物并刷新说明，不会产生第二个 Release。
 
