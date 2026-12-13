@@ -29,7 +29,9 @@ android {
         }
         externalNativeBuild {
             cmake {
-                arguments '-DANDROID_STL=none'
+                // 第二个参数是 javac -h 的产物目录：pty.c 只 include 生成头，签名不在 C 里手抄。
+                arguments '-DANDROID_STL=none',
+                        "-DDT_JNI_HEADERS=${project.layout.buildDirectory.dir('generated/jni').get().asFile.absolutePath}"
                 cFlags '-O2'
             }
         }
@@ -127,7 +129,7 @@ androidComponents {
     }
 }
 
-// 构建生命周期的归口：运行时准备、正式包三项校验、仓库级门禁、九套桌面回归
+// 构建生命周期的归口：运行时准备、JNI 头生成、正式包四项校验、仓库级门禁、九套桌面回归
 // 都注册成 Gradle 任务，CI 与本地只调任务名。原则与取舍见 docs/dev/decisions 第 43 节。
 apply from: rootProject.file('gradle/lifecycle.gradle')
 

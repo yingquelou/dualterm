@@ -9,7 +9,7 @@ JDK 17、Android SDK（compileSdk / targetSdk 36）、Build Tools 36.0.0、NDK 2
 > 钉 toolchain 之后本机与 CI 逐桶一致：dex 同为 126,633（未压缩 252,968），整包 612,801 vs
 > 612,785，只差 lib 两桶各 8 字节的压缩抖动。`apk-budget.tsv` 按本机记账，CI 落在预算内。
 
-**16KB 页对齐**：Android 15+ 有 16KB 内存页设备，ELF 的 `PT_LOAD` 必须按 0x4000 对齐，否则 so 加载失败。NDK r28 默认已按 16KB 链接，`app/src/main/cpp/CMakeLists.txt` 又显式加了 `-Wl,-z,max-page-size=16384` 双保险。`./gradlew checkReleaseApk` 会跑这一项（正式包三项校验之一）；注意 `useLegacyPackaging true` 下决定因素是 ELF 内的 `p_align`，不是 zipalign 的条目偏移。
+**16KB 页对齐**：Android 15+ 有 16KB 内存页设备，ELF 的 `PT_LOAD` 必须按 0x4000 对齐，否则 so 加载失败。NDK r28 默认已按 16KB 链接，`app/src/main/cpp/CMakeLists.txt` 又显式加了 `-Wl,-z,max-page-size=16384` 双保险。`./gradlew checkReleaseApk` 会跑这一项（正式包四项校验之一）；注意 `useLegacyPackaging true` 下决定因素是 ELF 内的 `p_align`，不是 zipalign 的条目偏移。
 
 ## 构建
 
@@ -44,7 +44,8 @@ bash tools/build.sh clean          # 只清 app/build，不动 .toolchain 里的
 |---|---|---|
 | 容器运行时进 `jniLibs` | `./gradlew prepareRuntimeLibs` | `Exec` 调 `scripts/fetch-runtime.sh`；重做与否由 inputs/outputs 判 |
 | 出正式包 | `bash tools/build.sh release` | Gradle 出包；环境引导见下节 |
-| 正式包三项校验（体积账 / 16KB 对齐 / 包内 ABI 清单） | `./gradlew checkReleaseApk` | AGP artifact API 给 APK 路径 + `ZipFile` 查清单 + 两个 python 脚本判定 |
+| 正式包四项校验（体积账 / 16KB 对齐 / 包内 ABI 清单 / JNI 符号齐全） | `./gradlew checkReleaseApk` | AGP artifact API 给 APK 路径 + `ZipFile` 查清单 + 两个 python 脚本 + NDK `llvm-nm` 对 `.dynsym` |
+| JNI 头（`NativePty` 的签名） | 无需单独跑，编译 Java 时生成 | `JavaCompile.options.headerOutputDirectory`（javac `-h`），产物在 `app/build/generated/jni/`；`buildCMake*` 依赖它 |
 | 本地门禁（零依赖 / 文档 / i18n / 九套回归） | `./gradlew verify` | 四个任务的合集，脚本仍是唯一实现 |
 | CI | `.github/workflows/ci.yml` 的 `./gradlew verify` | 同一条命令，不再各写一份 |
 
@@ -97,9 +98,11 @@ git push origin v3.6.0
    `tools/make-buildinfo.sh` 生成：commit / tag / worktree 是否干净 / JDK / Gradle / platform /
    build-tools / NDK / APK 摘要 / 两个 ABI 的 proot 指纹）。审核方与半年后的自己都要用它确认
    「这份 APK 的出处」；worktree 为 dirty 时说明同一 commit 也无法复现
-4. `./gradlew checkReleaseApk`：三项校验——体积账（`check_apk_budget.py`）、64 位 so 的
+4. `./gradlew checkReleaseApk`：四项校验——体积账（`check_apk_budget.py`）、64 位 so 的
    `PT_LOAD` 16KB 页对齐（`check_16k_align.py`）、包内 ABI 清单（两个真机 ABI 的 `libproot.so`
-   必须在、`lib/x86_64/` 必须不在）。APK 路径来自 AGP 的 artifact API，不写死输出目录
+   必须在、`lib/x86_64/` 必须不在）、JNI 符号齐全（javac 生成头里的声明对包内
+   `libptyterm.so` 的 `.dynsym`，用 NDK 的 `llvm-nm`）。APK 路径来自 AGP 的 artifact API，
+   不写死输出目录
 
 Release 说明由流水线按 tag 区间生成（`上一个 tag..本次 tag` 的提交列表），不使用 `--generate-notes`：后者在没有上一个 Release 时只输出一行 Full Changelog，首个发布会等于没有变更说明。同一 tag 重跑时会补传产物并刷新说明，不会产生第二个 Release。
 

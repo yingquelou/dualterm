@@ -46,6 +46,40 @@ def dtPython = project.findProperty('dt.python')
         ?: findExe(isWindows ? 'python' : 'python3')
         ?: (isWindows ? 'python' : 'python3')
 
+// ------------------------------------------------- JNI 接口：javac 生成头，C 只 include
+// native 方法的签名（参数类型、顺序）此前是在 pty.c 里手抄一份，靠注释提醒"必须与
+// Java 一一对应"。实际风险不止改名：JNI 只按名字查符号，名字对、参数顺序错（比如
+// write 的 offset/len 互换）编译期一句不吭，运行期读到脏数据。
+//
+// javac 本来就有生成头的机制（-h），Gradle 暴露成 JavaCompile.options.headerOutputDirectory，
+// 而 AGP 的 compile*JavaWithJavac 就是 JavaCompile 子类——所以这条路是"Gradle 直接管"，
+// 不需要脚本去拼符号名。pty.c include 生成头之后，定义与声明不一致即为编译错误；
+// 再叠 -Werror=missing-prototypes（见 CMakeLists），名字写错也变成编译错误。
+def dtJniHeaders = project.layout.buildDirectory.dir('generated/jni')
+
+tasks.withType(JavaCompile).configureEach {
+    options.headerOutputDirectory.set(dtJniHeaders)
+}
+
+// 顺序：native 编译要读生成头，必须排在 javac 之后。JavaCompile 本身不依赖 native
+// 构建，所以反向加边不成环。带 ABI 的任务是真正编译的那些（buildCMakeDebug[arm64-v8a]），
+// AGP 另外还注册了同名的伞任务 buildCMakeDebug 只做聚合，它没有 [abi] 后缀，跳过即可。
+//
+// 名字对不上是 AGP 的历史包袱：release 变体用的 CMake 构建类型叫 RelWithDebInfo，
+// 变体名却是 Release。这张表就是 AGP 的既有映射，表里没有就报错，不猜。
+def cmakeBuildTypeToVariant = [Debug: 'Debug', RelWithDebInfo: 'Release', Release: 'Release']
+tasks.matching { it.name.startsWith('buildCMake') }.configureEach { nativeTask ->
+    def m = nativeTask.name =~ /^buildCMake(\w+?)\[/
+    if (m.find()) {
+        def variantName = cmakeBuildTypeToVariant[m.group(1)]
+        if (variantName == null) {
+            throw new GradleException("未知的 CMake 构建类型 ${m.group(1)}（任务 ${nativeTask.name}）：" +
+                    'AGP 换了映射就往 cmakeBuildTypeToVariant 里补一行')
+        }
+        nativeTask.dependsOn("compile${variantName}JavaWithJavac")
+    }
+}
+
 // --------------------------------------------------------------- 容器运行时
 // 正式包装哪两个 ABI，与 app/build.gradle 的 onVariants 剔除 x86_64 是同一件事的两面。
 def releaseAbis = ['arm64-v8a': 'Arm64', 'armeabi-v7a': 'Armv7']
@@ -88,7 +122,7 @@ androidComponents {
     onVariants(selector().withBuildType('release')) { variant ->
         tasks.register('checkReleaseApk') {
             group = 'verification'
-            description = '正式包三项校验：体积账、16KB 页对齐、包内 ABI 清单'
+            description = '正式包四项校验：体积账、16KB 页对齐、包内 ABI 清单、JNI 符号齐全'
             // SingleArtifact.APK 在 AGP 里是 Kotlin object（类名带 $APK，实例在 INSTANCE 上）。
             def apkType = variant.class.classLoader
                     .loadClass('com.android.build.api.artifact.SingleArtifact$APK')
@@ -137,6 +171,64 @@ androidComponents {
                     throw new GradleException('正式包里出现了 lib/x86_64/——检查 app/build.gradle 的 onVariants 是否被删')
                 }
                 logger.lifecycle('OK  正式包不含 x86_64')
+
+                // 4. JNI 接口账：javac 生成的头里每条 JNIEXPORT，包内 libptyterm.so 都要真有
+                //    这个动态符号。编译器只能保证「Java ↔ 头」一致：头里有声明、pty.c 忘了
+                //    定义（新增 native 方法只改了一半）对 .so 是合法的，链接不报错，直到
+                //    运行期才炸 No implementation found。这里按包里真实的产物对账一次。
+                String headerName = 'dev_dualterm_term_NativePty.h'
+                def header = new File(dtJniHeaders.get().asFile, headerName)
+                if (!header.isFile()) {
+                    throw new GradleException("没有生成 ${header}——javac -h 的目录被清掉了？先跑 assembleRelease")
+                }
+                def declared = header.readLines()
+                        .findAll { it.startsWith('JNIEXPORT') && it.contains('JNICALL') }
+                        .collect { (it =~ /JNICALL\s+(\w+)/)[0][1] } as Set
+                if (declared.isEmpty()) {
+                    throw new GradleException("${headerName} 里没解析到任何 JNIEXPORT——生成头的格式变了，改这条正则")
+                }
+                // NDK 自带的 llvm-nm：只看动态符号表（.dynsym），不要求未 strip
+                def ndk = project.extensions.getByName('android').ndkDirectory
+                String host = isWindows ? 'windows-x86_64'
+                        : (System.getProperty('os.name').toLowerCase().contains('mac') ? 'darwin-x86_64' : 'linux-x86_64')
+                def nm = new File(ndk, "toolchains/llvm/prebuilt/${host}/bin/llvm-nm${isWindows ? '.exe' : ''}")
+                if (!nm.isFile()) {
+                    throw new GradleException("找不到 ${nm}——NDK ${ndk} 不完整")
+                }
+                releaseAbis.keySet().each { abi ->
+                    String soName = "lib/${abi}/libptyterm.so"
+                    def tmp = File.createTempFile('libptyterm', '.so')
+                    try {
+                        def zip2 = new java.util.zip.ZipFile(apk)
+                        try {
+                            def entry = zip2.getEntry(soName)
+                            if (entry == null) {
+                                throw new GradleException("APK 里没有 ${soName}——native 构建没跟上这个 ABI")
+                            }
+                            zip2.getInputStream(entry).withStream { input ->
+                                tmp.withOutputStream { it << input }
+                            }
+                        } finally {
+                            zip2.close()
+                        }
+                        def out = new ByteArrayOutputStream()
+                        project.exec {
+                            commandLine nm.absolutePath, '-D', '--defined-only', tmp.absolutePath
+                            standardOutput = out
+                        }
+                        def defined = out.toString('UTF-8').readLines()
+                                .findAll { it.trim() }
+                                .collect { it.trim().split(/\s+/).last() } as Set
+                        def missing = declared - defined
+                        if (missing) {
+                            throw new GradleException("${soName} 缺少 JNI 符号 ${missing.sort()}——" +
+                                    'pty.c 里没定义，或是包名/类名改了只改了头这边')
+                        }
+                        logger.lifecycle("OK  ${soName} 的 ${declared.size()} 个 JNI 符号齐全")
+                    } finally {
+                        tmp.delete()
+                    }
+                }
             }
         }
     }
@@ -173,7 +265,7 @@ tasks.register('desktopTest', Exec) {
     commandLine dtBash, 'tools/run-desktop-tests.sh'
 }
 
-// CI 与本地共用这一个名字；正式包的三项校验不含在内，它需要 assembleRelease，
+// CI 与本地共用这一个名字；正式包的四项校验不含在内，它需要 assembleRelease，
 // 不能让每次 push 的 CI 都去出一次正式包。
 tasks.register('verify') {
     group = 'verification'

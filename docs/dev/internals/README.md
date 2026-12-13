@@ -74,7 +74,13 @@ app/src/main/
 
 ## 工程约定
 
-- **改包名等于改 JNI 符号**。`NativePty` 的 native 方法靠 `Java_dev_dualterm_term_NativePty_*` 这类全限定名导出，挪包时必须同步修改 `cpp/pty.c`，否则编译通过、运行期只在 logcat 中出现 `No implementation found for ... NativePty.forkExec`，终端不启动。
+- **JNI 接口不手抄**。`NativePty` 的方法签名由 javac `-h` 生成
+  `dev_dualterm_term_NativePty.h`（Gradle 的 `JavaCompile.options.headerOutputDirectory`，见
+  [`gradle/lifecycle.gradle`](../../../gradle/lifecycle.gradle) 的「JNI 接口」一节），
+  `cpp/pty.c` 只 include 这个头、用 `DT_JNI(name)` 拼出同名定义。漏改会被三层拦住：参数类型/
+  顺序不符 → 编译错误；符号名写错 → `-Werror=missing-prototypes`；头里有声明而 C 里漏定义
+  → `checkReleaseApk` 拿包内 `libptyterm.so` 的 `.dynsym` 对账。所以「改包名要同步改 pty.c」
+  这条已经不需要靠人记（取舍与剩余的盲区见 [decisions 第 44 节](../decisions/2026-12.md)）。
 - **自定义 View 在布局里写全限定名**（`<dev.dualterm.term.TerminalView>`），挪包同样要改 XML。
 - **单元测试跑不了容器**：proot 依赖真机内核特性，验证走「容器内写文件 → 宿主 `run-as` 读」，不要用 logcat 判断输出完整性（高频输出会被 chatty 丢弃）。
 - **单线程后台执行器**：所有磁盘与进程操作走 `background`（`dualterm-bg` 单线程），UI 回调经 `postUi` 并检查 `isFinishing`/`isDestroyed`；容器启动带代次号，旧任务的回调直接丢弃。

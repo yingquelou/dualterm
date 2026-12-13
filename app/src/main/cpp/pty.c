@@ -7,10 +7,19 @@
  *   3. setWindowSize : TIOCSWINSZ，让 vi/top 之类的程序拿到正确行列数
  *   4. sendSignal / waitPid : 结束会话、回收子进程
  *
+ * 接口签名不在本文件里手抄：javac -h 从 NativePty.java 生成
+ * dev_dualterm_term_NativePty.h（Gradle 的 JavaCompile.options.headerOutputDirectory，
+ * 见 gradle/lifecycle.gradle），下面 include 它之后按同名函数定义。参数类型或顺序
+ * 与 Java 侧不一致 → 编译错误；符号名写错（头里没这个声明）→ -Wmissing-prototypes
+ * 配 -Werror 报错。所以「改包名要同步改 pty.c」这条不再靠人记。
+ *
  * bionic 从 API 23 起提供 <pty.h> 的 openpty()，本项目 minSdk 26，可以直接用。
  */
 
-#include <jni.h>
+#include "dev_dualterm_term_NativePty.h"
+
+/* 类前缀只写一次：改包名/类名时头文件名与这一行同步换，后者漏改会被编译期拦住。 */
+#define DT_JNI(name) Java_dev_dualterm_term_NativePty_##name
 
 #include <android/log.h>
 #include <errno.h>
@@ -73,9 +82,9 @@ static void free_cstring_array(char **array) {
 /* ------------------------------------------------------------------ */
 
 JNIEXPORT jint JNICALL
-Java_dev_dualterm_term_NativePty_forkExec(JNIEnv *env, jclass clazz,
-                                     jobjectArray argv, jobjectArray envp, jstring jcwd,
-                                     jint rows, jint cols, jintArray out_pid) {
+DT_JNI(forkExec)(JNIEnv *env, jclass clazz,
+                 jobjectArray argv, jobjectArray envp, jstring jcwd,
+                 jint rows, jint cols, jintArray out_pid) {
     if (argv == NULL || out_pid == NULL) {
         return -EINVAL;
     }
@@ -197,7 +206,7 @@ Java_dev_dualterm_term_NativePty_forkExec(JNIEnv *env, jclass clazz,
 /* ------------------------------------------------------------------ */
 
 JNIEXPORT jint JNICALL
-Java_dev_dualterm_term_NativePty_read(JNIEnv *env, jclass clazz, jint fd, jbyteArray buffer, jint len) {
+DT_JNI(read)(JNIEnv *env, jclass clazz, jint fd, jbyteArray buffer, jint len) {
     if (fd < 0 || len <= 0) {
         return -EBADF;
     }
@@ -219,8 +228,8 @@ Java_dev_dualterm_term_NativePty_read(JNIEnv *env, jclass clazz, jint fd, jbyteA
 }
 
 JNIEXPORT jint JNICALL
-Java_dev_dualterm_term_NativePty_write(JNIEnv *env, jclass clazz, jint fd, jbyteArray buffer,
-                                  jint offset, jint len) {
+DT_JNI(write)(JNIEnv *env, jclass clazz, jint fd, jbyteArray buffer,
+              jint offset, jint len) {
     if (fd < 0 || len <= 0) {
         return -EBADF;
     }
@@ -250,8 +259,7 @@ Java_dev_dualterm_term_NativePty_write(JNIEnv *env, jclass clazz, jint fd, jbyte
 /* ------------------------------------------------------------------ */
 
 JNIEXPORT jint JNICALL
-Java_dev_dualterm_term_NativePty_setWindowSize(JNIEnv *env, jclass clazz, jint fd, jint rows,
-                                          jint cols) {
+DT_JNI(setWindowSize)(JNIEnv *env, jclass clazz, jint fd, jint rows, jint cols) {
     if (fd < 0) {
         return -EBADF;
     }
@@ -270,7 +278,7 @@ Java_dev_dualterm_term_NativePty_setWindowSize(JNIEnv *env, jclass clazz, jint f
 /* ------------------------------------------------------------------ */
 
 JNIEXPORT jint JNICALL
-Java_dev_dualterm_term_NativePty_sendSignal(JNIEnv *env, jclass clazz, jint pid, jint sig) {
+DT_JNI(sendSignal)(JNIEnv *env, jclass clazz, jint pid, jint sig) {
     /* pid < 0 表示信号发给整个进程组（kill 的标准语义）；子进程经 setsid
      * 成为会话首进程，pgid == pid，传 -pid 即可连 shell 的子进程一起收掉。 */
     if (pid == 0) {
@@ -283,7 +291,7 @@ Java_dev_dualterm_term_NativePty_sendSignal(JNIEnv *env, jclass clazz, jint pid,
 }
 
 JNIEXPORT jint JNICALL
-Java_dev_dualterm_term_NativePty_waitPid(JNIEnv *env, jclass clazz, jint pid) {
+DT_JNI(waitPid)(JNIEnv *env, jclass clazz, jint pid) {
     if (pid <= 0) {
         return -1;
     }
@@ -306,7 +314,7 @@ Java_dev_dualterm_term_NativePty_waitPid(JNIEnv *env, jclass clazz, jint pid) {
 }
 
 JNIEXPORT void JNICALL
-Java_dev_dualterm_term_NativePty_close(JNIEnv *env, jclass clazz, jint fd) {
+DT_JNI(close)(JNIEnv *env, jclass clazz, jint fd) {
     if (fd >= 0) {
         close((int) fd);
     }
