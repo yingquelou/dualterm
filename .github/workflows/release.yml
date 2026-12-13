@@ -84,26 +84,11 @@ jobs:
           echo "code=$CODE"   >> "$GITHUB_OUTPUT"
           echo "版本名 $NAME / versionCode $CODE"
 
-      # 运行时二进制不入库（见 .gitignore），CI 必须自己拉一遍，
-      # 否则打出来的包能装、但容器模式一进就提示缺运行时。
-      #
-      # 只拉正式包里会装的两个 ABI：正式包不含 x86_64（只服务模拟器，
-      # 由 debug 旁路包带着，见 app/build.gradle 的 onVariants）。多拉一份
-      # 白等几十秒，还会让「包里该有什么」与「准备了什么」两套说法打架。
-      - name: 准备容器运行时（两个 ABI）
-        run: |
-          chmod +x scripts/fetch-runtime.sh
-          for abi in arm64-v8a armeabi-v7a; do
-            echo "::group::fetch-runtime $abi"
-            bash scripts/fetch-runtime.sh "$abi"
-            echo "::endgroup::"
-          done
-
-      # 只跑桌面 JVM 的那几套（不碰 Context），几十秒内结束。
-      # 命令集中在 tools/run-desktop-tests.sh，与 push 触发的 ci.yml 共用一份，
-      # 避免「CI 跑一套、发版跑另一套」这种漂移。
+      # 九套桌面回归（不碰 Context）。任务名与本地同一个：./gradlew verify 里也含它，
+      # 实现仍在 tools/run-desktop-tests.sh——Gradle 管「何时跑、跑哪些」，脚本管「怎么跑」。
+      # 见 gradle/lifecycle.gradle 与 decisions 第 43 节。
       - name: 回归测试
-        run: bash tools/run-desktop-tests.sh
+        run: ./gradlew --no-daemon desktopTest
 
       - name: 准备签名密钥
         env:
@@ -131,48 +116,14 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
 
+      # 三项校验（体积账、16KB 页对齐、包内 ABI 清单）在 gradle/lifecycle.gradle 里，
+      # APK 路径由 AGP 的 artifact API 给出，不再写死 app/build/outputs 下的文件名。
+      # 零依赖那条也在这里跑：它和体积是同一类边界，分开两处只会漂移。
       - name: 校验产物
         run: |
           set -euo pipefail
-          # 两条边界门禁：零第三方依赖、APK 体积账本（docs/dev/scope.md 第二、三节）。
-          # 体积不再是一刀切的上限，而是按桶记账：每桶一个预算 + 一句依据，
-          # 超支就点名到桶。2026-11-28 那次「局部取用三个库」让包从 526KB 涨到
-          # 1.9MB——账本要防的正是这种「没人说得清涨在哪」的增长，而不是某个数字。
-          bash tools/check-zero-deps.sh
-          APK="app/build/outputs/apk/release/app-release.apk"
-          [ -f "$APK" ] || { echo "没有产出 app-release.apk"; exit 1; }
-          # 两个真机 ABI 的 proot 运行时必须都在包里，否则容器模式在对应设备上直接不可用。
-          # 只查不装 x86_64 是故意的：正式包排除它（app/build.gradle 的 onVariants），
-          # 这里若还要求它，等于每次发版都红。
-          #
-          # 清单先落到文件再 grep：`unzip -l | grep -q` 在 grep 命中后提前关管道，
-          # unzip 拿到 SIGPIPE 退 141，pipefail 下整条管道被判失败——正向检查误报成「缺」，
-          # 反向检查干脆静默放过。
-          unzip -l "$APK" > "$RUNNER_TEMP/apk-list.txt"
-          for abi in arm64-v8a armeabi-v7a; do
-            grep -q "lib/$abi/libproot.so" "$RUNNER_TEMP/apk-list.txt" \
-              || { echo "APK 缺少 lib/$abi/libproot.so"; exit 1; }
-            echo "OK  lib/$abi/libproot.so"
-          done
-          # 反过来也钉一下：正式包里不该出现 x86_64（那 146KB 只有模拟器用得上）
-          if grep -q "lib/x86_64/" "$RUNNER_TEMP/apk-list.txt"; then
-            echo "::error::正式包里出现了 lib/x86_64——检查 app/build.gradle 的 onVariants 是否被删"
-            exit 1
-          fi
-          echo "OK  正式包不含 x86_64"
-          # rootfs pack 不再进包（体积优化，2026-11）：镜像由应用内 docker pull / 导入 tar 获得
-          #
-          # 体积门禁按账本核对，不是一刀切的上限（docs/dev/scope.md 第三节第 3 条）：
-          # 每桶一个预算数 + 一句依据，超支就点名到桶。想涨可以，改账本并写明买到了什么。
-          python3 tools/check_apk_budget.py "$APK"
-
-      # Android 15+ 有 16KB 内存页设备，PT_LOAD 未对齐的 so 会加载失败。
-      # useLegacyPackaging 下 so 解压到 nativeLibraryDir 再由内核 mmap，
-      # 决定因素是 ELF 内的 p_align，zipalign 的条目偏移对齐不足以覆盖。
-      - name: 校验 16KB 页对齐
-        run: |
-          set -euo pipefail
-          python3 tools/check_16k_align.py app/build/outputs/apk/release/app-release.apk
+          chmod +x gradlew
+          ./gradlew --no-daemon checkZeroDeps checkReleaseApk
 
       - name: 整理产物
         run: |

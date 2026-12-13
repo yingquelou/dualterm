@@ -10,14 +10,17 @@
 #
 # 依赖：JDK 17 + Android SDK 的 platform 36。不需要 Gradle、NDK、设备。
 #
-# JDK 与 tools/build.sh 一样先看 JAVA_HOME、再回退仓库内的 .toolchain/jdk：
-# 此前只认 PATH 里的 javac，Windows 上换个 shell 就报「javac: command not found」。
+# JDK 与 tools/build.sh 同一条规矩：默认取仓库内钉住的 17.0.2（DT_JAVA_HOME 可覆盖），
+# 环境里的 JAVA_HOME 只在本机没有 .toolchain 时才用——此前它优先生效，这台开发机上
+# 全局 JAVA_HOME 是 JDK 25，九套回归实际是 25 编的，与包里的 17 不是一回事。
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 JDK_HOME="$PWD/.toolchain/jdk/jdk-17.0.2"
-if [ -z "${JAVA_HOME:-}" ] && [ -x "$JDK_HOME/bin/javac" ]; then
+if [ -n "${DT_JAVA_HOME:-}" ]; then
+  JAVA_HOME="$DT_JAVA_HOME"
+elif [ -x "$JDK_HOME/bin/javac" ]; then
   JAVA_HOME="$JDK_HOME"
 fi
 if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ]; then

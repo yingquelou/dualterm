@@ -1,0 +1,182 @@
+// ---------------------------------------------------------------------------
+// 构建生命周期归口（2026-12-13）
+//
+// 原则：构建、打包、校验这些环节，只要 Gradle 有机制，就交给 Gradle。
+//
+//   · 直接：路径、顺序、变体、增量与「要不要重做」由 Gradle 的任务图、artifact API、
+//     inputs/outputs 决定，不再写死在 CI 的 shell 里。
+//   · 间接：Gradle 没有对应机制的部分（解 .deb 里的 .tar.xz、跑 python 判定脚本、
+//     javac 起九套回归）由 Gradle 任务调用既有脚本——脚本只回答「一件事怎么做」，
+//     不再回答「什么时候做、对哪个变体做、做没做过」。
+//
+// 为什么值得挪：此前 release.yml 手写 `for abi in arm64-v8a armeabi-v7a` 与
+// `unzip -l | grep lib/`，本地则靠「记得先跑一遍 fetch-runtime」。同一件事两份实现，
+// 必然有一份先过期——2026-12 体积账两次红、以及「本地没跑运行时导致包缺 proot」，
+// 都是这么来的。现在 CI 只调任务名，判据只有一套。
+// ---------------------------------------------------------------------------
+
+// 注意：脚本插件编译期看不到 AGP 的类，`import` 与全限定名都会被当成动态属性。
+// 用 variant 自己的 classloader 取 SingleArtifact.APK——AGP 的类一定在它上面。
+
+def dtRoot = rootProject.projectDir
+def isWindows = System.getProperty('os.name').toLowerCase().contains('windows')
+
+// ------------------------------------------------ 解释器定位（脚本调用的前提）
+// 不能在 Windows 上直接依赖 PATH 里的名字：CreateProcess 先搜系统目录，而
+// C:\Windows\System32\bash.exe 是 WSL 的启动器（实测被安全策略拦成 wsl.exe，
+// 报错信息完全看不出跟构建有关）。所以扫 PATH 目录、跳过系统目录。
+// 需要指定具体解释器时用 -Pdt.bash=... / -Pdt.python=...（或同名大写环境变量）。
+def findExe = { String exeName ->
+    def sysRoot = (System.getenv('SystemRoot') ?: 'C:\\Windows').toLowerCase()
+    for (String dir : (System.getenv('PATH') ?: '').split(java.util.regex.Pattern.quote(File.pathSeparator))) {
+        if (!dir) continue
+        if (isWindows && dir.toLowerCase().startsWith(sysRoot)) continue
+        def exe = new File(dir, isWindows ? "${exeName}.exe" : exeName)
+        if (exe.isFile() && exe.canExecute()) return exe.absolutePath
+    }
+    return null
+}
+
+def dtBash = project.findProperty('dt.bash')
+        ?: System.getenv('DT_BASH')
+        ?: findExe('bash')
+        ?: '/bin/bash'
+def dtPython = project.findProperty('dt.python')
+        ?: System.getenv('DT_PYTHON')
+        ?: findExe(isWindows ? 'python' : 'python3')
+        ?: (isWindows ? 'python' : 'python3')
+
+// --------------------------------------------------------------- 容器运行时
+// 正式包装哪两个 ABI，与 app/build.gradle 的 onVariants 剔除 x86_64 是同一件事的两面。
+def releaseAbis = ['arm64-v8a': 'Arm64', 'armeabi-v7a': 'Armv7']
+def runtimeLibs = ['libproot.so', 'libproot_loader.so', 'libtalloc2.so', 'libandroid-shmem.so']
+def fetchScript = new File(dtRoot, 'scripts/fetch-runtime.sh')
+
+// 三个 Termux 包的版本钉在 fetch-runtime.sh 顶部，这里不重复抄一份：脚本文件本身
+// 就是任务的输入，脚本一改（升版本）任务立刻重做，版本号只有一处。
+def prepareTasks = releaseAbis.collect { abi, suffix ->
+    tasks.register("prepareRuntime${suffix}", Exec) { t ->
+        group = 'build'
+        description = "把 ${abi} 的容器运行时（proot / loader / talloc / shmem）解到 app/src/main/jniLibs"
+        workingDir dtRoot
+        commandLine dtBash, fetchScript.absolutePath, abi
+        inputs.file(fetchScript)
+        inputs.property('abi', abi)
+        // 判据从「grep libproot.so 里的版本串」换成「输入没变、产物仍在」：
+        // 前者是启发式（版本串恰好嵌在二进制里才成立），后者是 Gradle 的常规语义。
+        outputs.files(runtimeLibs.collect { new File(dtRoot, "app/src/main/jniLibs/$abi/$it") })
+    }
+}
+
+tasks.register('prepareRuntimeLibs') {
+    group = 'build'
+    description = '正式包两个真机 ABI 的容器运行时（Gradle 决定时机与 ABI，脚本只解包）'
+    dependsOn prepareTasks
+}
+
+// 挂在 jniLibs 合并之前：assembleRelease 自己就会带上，不存在「忘了跑脚本」这个状态。
+// debug 变体不挂——它还要 x86_64（模拟器专用），而 debug 是迭代产物，缺运行时只是
+// 降级（limitations.md 第 6 条），不值得让每次本地 debug 构建都去拉网络。
+tasks.matching { it.name == 'mergeReleaseJniLibFolders' }.configureEach {
+    dependsOn 'prepareRuntimeLibs'
+}
+
+// --------------------------------------------------------------- 正式包校验
+// APK 路径由 AGP 的 artifact API 给出，不写死 build/outputs 下的文件名：那套路径
+// 随 AGP 版本变过，硬编码迟早在升级时静默指空。
+androidComponents {
+    onVariants(selector().withBuildType('release')) { variant ->
+        tasks.register('checkReleaseApk') {
+            group = 'verification'
+            description = '正式包三项校验：体积账、16KB 页对齐、包内 ABI 清单'
+            // SingleArtifact.APK 在 AGP 里是 Kotlin object（类名带 $APK，实例在 INSTANCE 上）。
+            def apkType = variant.class.classLoader
+                    .loadClass('com.android.build.api.artifact.SingleArtifact$APK')
+                    .getField('INSTANCE').get(null)
+            def apkDir = variant.artifacts.get(apkType)
+            inputs.dir(apkDir)
+            outputs.upToDateWhen { false }   // 判定类任务每次都要给结论，不参与增量
+            doLast {
+                def dir = apkDir.get().asFile
+                def apk = dir.listFiles()?.find { it.name.endsWith('.apk') }
+                if (apk == null) {
+                    throw new GradleException("${dir} 下没有 APK；checkReleaseApk 需要先跑 assembleRelease")
+                }
+                logger.lifecycle("校验 ${apk.name}（${apk.length()} 字节）")
+
+                // 1. 体积账：按桶核对，超支点名到桶（规则见 docs/dev/scope.md 第三节第 3 条）
+                project.exec {
+                    workingDir dtRoot   // 脚本按仓库根解析 tools/apk-budget.tsv
+                    commandLine dtPython, 'tools/check_apk_budget.py', apk.absolutePath
+                }
+                // 2. Android 15+ 的 16KB 内存页：ELF 的 PT_LOAD 必须 0x4000 对齐
+                project.exec {
+                    workingDir dtRoot
+                    commandLine dtPython, 'tools/check_16k_align.py', apk.absolutePath
+                }
+
+                // 3. 包内 ABI 清单：两个真机 ABI 的 proot 必须都在，x86_64 必须不在。
+                //    用 ZipFile 直接读，不落临时清单文件——此前 `unzip -l | grep -q` 会因为
+                //    grep 提前关管道让 unzip 收到 SIGPIPE，pipefail 下把「有」判成「没有」。
+                def names = []
+                def zip = new java.util.zip.ZipFile(apk)
+                try {
+                    zip.entries().each { names << it.name }
+                } finally {
+                    zip.close()
+                }
+                releaseAbis.keySet().each { abi ->
+                    // 显式 toString：GString 与 String 的 equals 不相等，contains 会静默判「没有」
+                    String want = "lib/${abi}/libproot.so"
+                    if (!names.contains(want)) {
+                        throw new GradleException("APK 缺少 ${want}——容器模式在该 ABI 上不可用")
+                    }
+                    logger.lifecycle("OK  ${want}")
+                }
+                if (names.any { it.startsWith('lib/x86_64/') }) {
+                    throw new GradleException('正式包里出现了 lib/x86_64/——检查 app/build.gradle 的 onVariants 是否被删')
+                }
+                logger.lifecycle('OK  正式包不含 x86_64')
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------- 仓库级门禁
+// 判定逻辑仍在 python / bash 里（它们要解析 TSV、比对三语键、查 Markdown 锚点，
+// Gradle 没有对应机制），这里只负责「从任意目录、用一条命令跑全套」。
+tasks.register('checkZeroDeps', Exec) {
+    group = 'verification'
+    description = '边界：dependencies 块必须为空'
+    workingDir dtRoot
+    commandLine dtBash, 'tools/check-zero-deps.sh'
+}
+
+tasks.register('checkDocs', Exec) {
+    group = 'verification'
+    description = '文档链接与锚点校验'
+    workingDir dtRoot
+    commandLine dtPython, 'tools/check_docs.py'
+}
+
+tasks.register('checkI18n', Exec) {
+    group = 'verification'
+    description = '多语言基线校验（三语键一一对应）'
+    workingDir dtRoot
+    commandLine dtPython, 'tools/check_i18n.py'
+}
+
+tasks.register('desktopTest', Exec) {
+    group = 'verification'
+    description = '九套桌面回归（JVM，不碰 Context）'
+    workingDir dtRoot
+    commandLine dtBash, 'tools/run-desktop-tests.sh'
+}
+
+// CI 与本地共用这一个名字；正式包的三项校验不含在内，它需要 assembleRelease，
+// 不能让每次 push 的 CI 都去出一次正式包。
+tasks.register('verify') {
+    group = 'verification'
+    description = '本地门禁：零依赖、文档、i18n、九套桌面回归（不含打包）'
+    dependsOn 'checkZeroDeps', 'checkDocs', 'checkI18n', 'desktopTest'
+}

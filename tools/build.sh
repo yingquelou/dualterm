@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
 #
-# 本地构建的唯一入口。用法：
+# 本地构建的入口。用法：
 #
 #   bash tools/build.sh debug      # assembleDebug（旁路包，含 x86_64，给模拟器）
 #   bash tools/build.sh release    # assembleRelease（正式包，arm64 + armv7）
 #   bash tools/build.sh clean      # 清 app/build，不动 .toolchain 缓存
 #   bash tools/build.sh <任意 gradle 任务…>
 #
-# 为什么要有这个脚本：构建需要的三个环境变量（JAVA_HOME / GRADLE_USER_HOME /
-# ANDROID_HOME）只要漏一个，wrapper 就会去网上下 130MB 的分发包，网络受限时
-# 「十几分钟没有一个字」，看起来像编译慢、其实是根本没开始编译。2026-12-06
-# 已经在这上面白等过 15 分钟（只下到 14MB 的 .part）。入口统一了，就不会漏。
+# 职责边界（2026-12-13 起）：编译、打包、运行时准备、校验都由 Gradle 任务驱动，清单在
+# gradle/lifecycle.gradle。这个脚本只做 Gradle 自己决定不了的几件事——它们都发生在
+# 「构建脚本能执行」之前或之外：
 #
-# 默认离线（--offline）：本仓库零第三方依赖，依赖全是固定版本，联网只在
-# 首次拉分发/插件时有用。要联网加 DT_BUILD_ONLINE=1。
+#   1. GRADLE_USER_HOME：wrapper 靠它找分发包。漏一个变量，wrapper 就去网上下 130MB
+#      的 8.14.8，AGP 也会重新联网解析；网络受限时「十几分钟没有一个字」，看起来像
+#      编译慢、其实是根本没开始编译。2026-12-06 白等过 15 分钟（只下到 14MB 的 .part）。
+#   2. JAVA_HOME：环境里的值不可信（本机是 JDK 25），这里默认取仓库内钉住的 17.0.2，
+#      并用 -Dorg.gradle.java.home 传给 Gradle，让守护进程也落在 17。
+#   3. Android SDK（ANDROID_HOME）：Gradle 从 local.properties / 环境变量取，这里统一指好。
+#   4. 默认离线（--offline）与心跳：本仓库零第三方依赖，联网只在首次拉分发与插件时有用。
+#
+# 不动手改这里去加「构建步骤」——那属于 Gradle 的活。
 
 set -euo pipefail
 
@@ -22,12 +28,25 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 die() { echo "build: $*" >&2; exit 1; }
 
 # ---------- 1. JDK ----------
-JDK_DEFAULT="$ROOT/.toolchain/jdk/jdk-17.0.2"
-if [ -z "${JAVA_HOME:-}" ] && [ -x "$JDK_DEFAULT/bin/java" ]; then
-    JAVA_HOME=$JDK_DEFAULT
+# 环境里的 JAVA_HOME 不可信：本机全局是 JDK 25，而 Gradle 挑 JVM 的顺序是
+# org.gradle.java.home → JAVA_HOME → PATH 上的 java。于是「本地 25 编、CI 17 编」，
+# 同一份源码的 dex 差 1,068 字节（压缩后 551），体积账在两边对不上——这就是
+# decisions 第 42 节里一直没归因的那 1KB。修法不是加一次检查，而是把「用哪个 JDK」
+# 收归到一处：默认取仓库内钉住的 17.0.2，要换别的 JDK 显式设 DT_JAVA_HOME。
+JDK_PIN="$ROOT/.toolchain/jdk/jdk-17.0.2"
+if [ -n "${DT_JAVA_HOME:-}" ]; then
+    JAVA_HOME=$DT_JAVA_HOME
+elif [ -x "$JDK_PIN/bin/java" ]; then
+    JAVA_HOME=$JDK_PIN
 fi
-[ -n "${JAVA_HOME:-}" ] || die "找不到 JDK 17：设 JAVA_HOME，或把 JDK 放到 $JDK_DEFAULT"
+[ -n "${JAVA_HOME:-}" ] || die "找不到 JDK 17：设 DT_JAVA_HOME，或把 JDK 放到 $JDK_PIN"
 [ -x "$JAVA_HOME/bin/java" ] || die "JAVA_HOME=$JAVA_HOME 里没有 bin/java"
+# Gradle 的 JVM 用属性钉，不用环境变量：属性优先级最高，IDE 或别的 shell 改
+# JAVA_HOME 也影响不到。Git Bash 下要给 Gradle 一个 Windows 路径。
+JAVA_HOME_ARG=$JAVA_HOME
+if command -v cygpath >/dev/null 2>&1; then
+    JAVA_HOME_ARG=$(cygpath -w "$JAVA_HOME")
+fi
 export JAVA_HOME
 
 # ---------- 2. Gradle 用户目录（暖缓存） ----------
@@ -73,7 +92,7 @@ case "${1:-}" in
 esac
 [ $# -gt 0 ] || set -- assembleDebug
 
-GRADLE_ARGS=(--console=plain)
+GRADLE_ARGS=(-Dorg.gradle.java.home="$JAVA_HOME_ARG" --console=plain)
 OFFLINE_NOTE="离线"
 if [ -n "${DT_BUILD_ONLINE:-}" ]; then
     OFFLINE_NOTE="联网"

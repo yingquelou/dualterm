@@ -92,6 +92,16 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    // 用 Gradle 的 toolchain 指定「编 Java 的 JDK」，而不是靠环境里的 JAVA_HOME：
+    // 后者在本机是 JDK 25，于是同一份源码编出的 dex 与 CI（17）差 1,068 字节
+    // （压缩后 551），体积账两边对不上。toolchain 是 Gradle 的正式机制，与哪个
+    // JVM 启动守护进程无关——本机直接用 ./gradlew 也走 17。
+    java {
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(17)
+        }
+    }
+
     // AGP 8.x 里 packagingOptions 是旧名，8.13 起统一用 packaging。
     packaging {
         // 必须解压到 nativeLibraryDir：proot 是从 jniLibs 里以 libproot.so 形式
@@ -116,6 +126,10 @@ androidComponents {
         variant.packaging.jniLibs.excludes.add("lib/x86_64/**")
     }
 }
+
+// 构建生命周期的归口：运行时准备、正式包三项校验、仓库级门禁、九套桌面回归
+// 都注册成 Gradle 任务，CI 与本地只调任务名。原则与取舍见 docs/dev/decisions 第 43 节。
+apply from: rootProject.file('gradle/lifecycle.gradle')
 
 dependencies {
     // 故意留空：整个 App 只用 Framework API。
