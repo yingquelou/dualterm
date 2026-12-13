@@ -1,0 +1,1 @@
+Build-only release: the C side of the JNI layer no longer copies method signatures by hand - javac now generates the header, so a mismatched type or symbol name fails the build instead of the device. The release check also verifies the packaged library really exports each declared symbol. No UI or behaviour changes.
