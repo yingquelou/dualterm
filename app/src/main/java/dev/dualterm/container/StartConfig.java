@@ -61,6 +61,27 @@ public final class StartConfig {
         }
     }
 
+    /**
+     * 本地 Shell 的启动方式显示名：没有镜像可跟，非自定义一律是交互式 shell。
+     * 单独一套文案——「登录 shell」说的是容器的 /etc/passwd，本地没有这回事。
+     */
+    public static int localModeNameRes(int mode) {
+        return mode == MODE_CUSTOM
+                ? R.string.startcfg_custom
+                : R.string.startcfg_local_shell_name;
+    }
+
+    /**
+     * 本地 Shell 用：镜像模式在本地没有意义，任何非自定义模式都按交互式 shell 处理。
+     * 不改原对象（StartConfig 不可变），只换掉 mode。
+     */
+    public StartConfig forLocal() {
+        if (mode == MODE_SHELL || mode == MODE_CUSTOM) {
+            return this;
+        }
+        return new StartConfig(MODE_SHELL, workdir, cmd, env);
+    }
+
     /** 是否等于默认形态——用于详情页显示「默认」而不是把一屏空字段摆出来。 */
     public boolean isDefault() {
         return mode == MODE_SHELL && workdir.isEmpty() && cmd.isEmpty() && env.length == 0;
@@ -72,7 +93,16 @@ public final class StartConfig {
      * {@code 自定义命令 · cd /root/app && ./run.sh}。
      */
     public String describe(Resources res) {
-        StringBuilder sb = new StringBuilder(res.getString(modeNameRes(mode)));
+        return describe(res, modeNameRes(mode));
+    }
+
+    /** 本地 Shell 的一行摘要：模式名用「交互式 shell」而不是容器的「登录 shell」。 */
+    public String describeLocal(Resources res) {
+        return describe(res, localModeNameRes(mode));
+    }
+
+    private String describe(Resources res, int modeNameRes) {
+        StringBuilder sb = new StringBuilder(res.getString(modeNameRes));
         if (mode == MODE_CUSTOM && !cmd.isEmpty()) {
             sb.append(" · ").append(cmd);
         }

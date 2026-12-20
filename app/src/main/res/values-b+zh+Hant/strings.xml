@@ -130,6 +130,7 @@
     <string name="menu_handle">選取把手：%1$s</string>
     <string name="menu_root_on">Root Shell：開</string>
     <string name="menu_root_off">Root Shell：關</string>
+    <string name="menu_local_start_config">本機 Shell 啟動設定：%1$s</string>
     <string name="menu_osc52_on">程式寫入剪貼簿：開</string>
     <string name="menu_osc52_off">程式寫入剪貼簿：關</string>
     <string name="menu_storage">儲存權限：%1$s</string>
@@ -313,6 +314,10 @@
     <string name="startcfg_image">依映像啟動：%1$s</string>
     <string name="startcfg_image_none">映像未宣告</string>
     <string name="startcfg_custom">自訂指令</string>
+    <string name="startcfg_local_intro">進入本機 Shell 工作階段時執行什麼。Root Shell 仍在選單裡單獨開關。儲存後登記為「待套用」，現行工作階段不被強制重新啟動，在選單 → 工作階段 → 套用變更並重新啟動 裡一次生效。</string>
+    <string name="startcfg_local_shell">互動式 shell（預設）</string>
+    <string name="startcfg_local_title">啟動設定 · 本機 Shell</string>
+    <string name="startcfg_local_reset_toast">已還原預設（互動式 shell），登記為待套用</string>
     <string name="startcfg_workdir">工作目錄</string>
     <string name="startcfg_env">環境變數（每列一個 KEY=VALUE）</string>
     <string name="startcfg_title">啟動設定 · %1$s</string>
@@ -322,6 +327,18 @@
     <string name="startcfg_need_cmd">自訂指令不能為空</string>
     <string name="startcfg_need_abs">工作目錄必須以 / 開頭</string>
     <string name="startcfg_saved">已儲存：%1$s，登記為待套用</string>
+    <string name="startcfg_saved_as">已儲存設定「%1$s」：%2$s（待套用）</string>
+    <string name="startcfg_profiles">已儲存設定</string>
+    <string name="startcfg_profiles_none">還沒有已儲存的設定——在下方填名稱並儲存即可新增</string>
+    <string name="startcfg_profiles_pick">從 %1$d 個已儲存設定中選擇…</string>
+    <string name="startcfg_profile_name">設定名稱（儲存時可填）</string>
+    <string name="startcfg_profile_name_hint">留空只設為目前設定；填名稱則另存以便下次切換</string>
+    <string name="startcfg_profiles_title">已儲存的啟動設定</string>
+    <string name="startcfg_profiles_load">載入</string>
+    <string name="startcfg_profiles_delete">刪除</string>
+    <string name="startcfg_profiles_loaded">已載入「%1$s」，改動欄位後點「儲存」會更新這套已儲存設定並設為目前設定</string>
+    <string name="startcfg_profiles_delete_confirm">刪除已儲存設定「%1$s」？</string>
+    <string name="startcfg_profiles_deleted">已刪除已儲存設定「%1$s」</string>
     <string name="detail_section_readonly">唯讀</string>
     <string name="detail_section_writable">可寫</string>
     <string name="detail_type">類型</string>
@@ -484,6 +501,7 @@
     <string name="vol_state_unreadable">應用程式無權讀取</string>
     <string name="startcfg_image_name">依映像啟動</string>
     <string name="startcfg_shell_name">登入 shell</string>
+    <string name="startcfg_local_shell_name">互動式 shell</string>
     <string name="startcfg_env_count">%1$d 個環境變數</string>
     <string name="startcfg_env_need_eq">第 %1$d 列缺少 =：應寫成 KEY=VALUE</string>
     <string name="startcfg_env_bad_name">第 %1$d 列變數名稱不合法：%2$s（只能用字母、數字、底線，且不能以數字開頭）</string>

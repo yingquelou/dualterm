@@ -31,13 +31,14 @@ app/src/main/
 │   │   ├── TerminalEmulator.java ← VT100/xterm 屏模型（CSI/SGR/滚动区/备用屏/scrollback）
 │   │   ├── TerminalView.java     ← 渲染 + 触摸滚动 + 自实现 InputConnection
 │   │   ├── LaunchSpec.java       ← 一次会话的启动参数（argv/envp/cwd）
-│   │   ├── Shells.java           ← 模式 A：/system/bin/sh（含 su 探测）
+│   │   ├── Shells.java           ← 模式 A：本地 Shell 启动配置（当前 + 命名配置、交互式/自定义命令、工作目录、环境变量）+ /system/bin/sh（含 su 探测）
 │   │   └── SessionService.java   ← 前台服务 + 部分唤醒锁，会话存活期间持有
 │   ├── container/                ← 容器与镜像（只依赖 term + util）
 │   │   ├── ContainerRuntime.java ← 后端抽象
 │   │   ├── ProotRuntime.java     ← 模式 B：proot 参数组装（按容器 rootfs）
 │   │   ├── DockerRuntime.java    ← 模式 B 备选：su + dockerd（实验）
 │   │   ├── StartConfig.java      ← 每容器的启动配置（模式/工作目录/命令/环境变量）
+│   │   ├── StartProfiles.java    ← 命名启动配置集合（容器 / 本地各一份，转义行格式 + upsert，CfgTest 覆盖）
 │   │   ├── LaunchCommand.java    ← 把启动配置 + 镜像字段翻成 env/命令（纯函数，CfgTest 覆盖）
 │   │   ├── ImageConfig.java      ← 镜像的 ENTRYPOINT/CMD/WorkingDir/Env（采集与存取）
 │   │   ├── Tz.java               ← 容器时区取值（tzdata 区名 / POSIX 固定偏移）
@@ -54,7 +55,7 @@ app/src/main/
 │   │   ├── ContainerDialogs.java ← 容器/镜像/绑定目录对话框：装配与后台编排，行为经 Host 回到 Activity
 │   │   ├── ContainerSheet.java   ← 容器管理面板：镜像为父、容器为子的可展开列表 + 底部操作栏
 │   │   ├── ContainerDetail.java  ← 容器/镜像属性页：全量属性 + 该对象的操作按钮
-│   │   ├── StartConfigDialog.java← 启动配置对话框：三模式 + 工作目录 + 环境变量
+│   │   ├── StartConfigDialog.java← 启动配置对话框：容器三模式 / 本地两模式 + 命名配置（载入/另存/删除）+ 工作目录 + 环境变量
 │   │   ├── BottomPanel.java      ← 贴底弹层容器（替代在 Android 11 上贴顶的 BottomSheetDialog）
 │   │   │   （布局：item_image_row 父行 / item_container_row 子行 / child_line 层级竖线）
 │   │   ├── KeyBar.java           ← 快速访问栏（键条）：键目录 + 自定义编排 + ⌨/⛶，行为经 Host 回到 Activity

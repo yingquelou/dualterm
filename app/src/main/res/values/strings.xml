@@ -140,6 +140,7 @@
     <string name="menu_handle">Selection handles: %1$s</string>
     <string name="menu_root_on">Root Shell: on</string>
     <string name="menu_root_off">Root Shell: off</string>
+    <string name="menu_local_start_config">Local shell start config: %1$s</string>
     <string name="menu_osc52_on">Program clipboard write: on</string>
     <string name="menu_osc52_off">Program clipboard write: off</string>
     <string name="menu_storage">Storage access: %1$s</string>
@@ -323,6 +324,10 @@
     <string name="startcfg_image">Start from the image: %1$s</string>
     <string name="startcfg_image_none">not declared by the image</string>
     <string name="startcfg_custom">Custom command</string>
+    <string name="startcfg_local_intro">What runs when a local shell session starts. Root Shell stays a separate switch in the menu. Saving marks it pending; a running session is not force-restarted, and everything applies at once from menu → Session → Apply changes &amp; restart.</string>
+    <string name="startcfg_local_shell">Interactive shell (default)</string>
+    <string name="startcfg_local_title">Start config · Local shell</string>
+    <string name="startcfg_local_reset_toast">Reset to the default interactive shell; marked pending</string>
     <string name="startcfg_workdir">Working directory</string>
     <string name="startcfg_env">Environment (one KEY=VALUE per line)</string>
     <string name="startcfg_title">Start config · %1$s</string>
@@ -332,6 +337,18 @@
     <string name="startcfg_need_cmd">The custom command cannot be empty</string>
     <string name="startcfg_need_abs">The working directory must start with /</string>
     <string name="startcfg_saved">Saved: %1$s (marked pending)</string>
+    <string name="startcfg_saved_as">Saved “%1$s”: %2$s (marked pending)</string>
+    <string name="startcfg_profiles">Saved configs</string>
+    <string name="startcfg_profiles_none">No saved configs yet — enter a name below and save to create one</string>
+    <string name="startcfg_profiles_pick">Choose from %1$d saved configs…</string>
+    <string name="startcfg_profile_name">Config name (optional when saving)</string>
+    <string name="startcfg_profile_name_hint">Empty = only set the current config; a name saves it for reuse</string>
+    <string name="startcfg_profiles_title">Saved start configs</string>
+    <string name="startcfg_profiles_load">Load</string>
+    <string name="startcfg_profiles_delete">Delete</string>
+    <string name="startcfg_profiles_loaded">Loaded “%1$s” — edit the fields, then Save updates this saved config and makes it current</string>
+    <string name="startcfg_profiles_delete_confirm">Delete saved config “%1$s”?</string>
+    <string name="startcfg_profiles_deleted">Deleted saved config “%1$s”</string>
     <string name="detail_section_readonly">Read-only</string>
     <string name="detail_section_writable">Writable</string>
     <string name="detail_type">Type</string>
@@ -494,6 +511,7 @@
     <string name="vol_state_unreadable">app cannot read it</string>
     <string name="startcfg_image_name">Start from the image</string>
     <string name="startcfg_shell_name">Login shell</string>
+    <string name="startcfg_local_shell_name">Interactive shell</string>
     <string name="startcfg_env_count">%1$d env vars</string>
     <string name="startcfg_env_need_eq">Line %1$d has no =: write KEY=VALUE</string>
     <string name="startcfg_env_bad_name">Line %1$d has an invalid variable name: %2$s (letters, digits and underscore only, cannot start with a digit)</string>

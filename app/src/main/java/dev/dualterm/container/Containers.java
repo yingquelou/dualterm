@@ -153,6 +153,24 @@ public final class Containers {
         }
     }
 
+    private static String profilesKey(String name) {
+        return "start_cfg_profiles_" + name;
+    }
+
+    /** 该容器保存的命名启动配置（不含当前生效配置）；没有返回空集。 */
+    public static StartProfiles startProfiles(Context ctx, String name) {
+        return StartProfiles.parse(prefs(ctx).getString(profilesKey(name), ""));
+    }
+
+    /** 写命名启动配置；空集等价于清除。 */
+    public static void setStartProfiles(Context ctx, String name, StartProfiles profiles) {
+        if (profiles == null || profiles.size() == 0) {
+            prefs(ctx).edit().remove(profilesKey(name)).apply();
+        } else {
+            prefs(ctx).edit().putString(profilesKey(name), profiles.serialize()).apply();
+        }
+    }
+
     /** 镜像的启动字段（Entrypoint / Cmd / WorkingDir / Env）；没采集到返回 {@link ImageConfig#EMPTY}。 */
     public static ImageConfig imageConfig(Context ctx, String ref) {
         File f = new File(imageDir(ctx, normalizeImage(ref)), "config.txt");
@@ -503,6 +521,7 @@ public final class Containers {
         }
         Item out = swapIn(ctx, item, imageRef);
         setStartConfig(ctx, item.name, null);
+        setStartProfiles(ctx, item.name, null);
         // 登记里那条「启动配置待应用」描述的是旧配置；配置已被清回默认登录 shell，
         // 它不再对应任何可应用的东西，留着就是一条消不掉的假提醒
         PendingRestart.dropLabel(ctx, PendingRestart.scopeOf(item.name),
@@ -616,8 +635,8 @@ public final class Containers {
         writeItems(ctx, list);
         RUNNING.remove(name);
         // 启动配置跟着容器走：删了容器留着配置，同名重建会继承一个用户已经忘掉的
-        // 启动命令，那种「重建后行为变了」最难查
-        prefs(ctx).edit().remove(cfgKey(name)).apply();
+        // 启动命令，那种「重建后行为变了」最难查；命名配置同理
+        prefs(ctx).edit().remove(cfgKey(name)).remove(profilesKey(name)).apply();
         // 专属绑定同理：同名重建不该悄悄带回上一轮的挂载（全局绑定不动）
         Volumes.clear(ctx, name);
         // 待应用登记跟着容器走：容器没了，它名下的改动永远没有「应用」的机会，

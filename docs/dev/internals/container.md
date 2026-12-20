@@ -138,7 +138,9 @@ shell 域（`/data/local/tmp`）也被拒——是域级策略而非目录/文�
 
 会改变容器进程行为的配置（绑定目录、启动配置、运行时、Root Shell）**保存时不重启
 任何会话**，只写进 `util/PendingRestart`：一行一条 `作用域<TAB>标签<TAB>登记时刻`，
-作用域是 `local` / `container:*` / `container:<名>`。
+作用域是 `local` / `container:*` / `container:<名>`。本地 Shell 的启动配置走同一套
+机制，记在 `local` 作用域、标签同样用 `pending_start_config`（显示为
+「本地 Shell · 启动配置」）。
 
 - 状态行（`MainActivity.updateStatus`）每次都追加「待应用 N」——这是用户唯一能随时
   看见「我刚改的到底生效没有」的地方；
@@ -174,13 +176,22 @@ shell 域（`/data/local/tmp`）也被拒——是域级策略而非目录/文�
 配置指纹、每次比较逐项配置；代价与收益不成比例，暂不做。删除容器 / 换镜像这类
 **配置本身被丢弃**的情况已分别由 `dropScope` / `dropLabel` 处理，不在取舍内。
 
-**配置的存储生命周期跟着容器走**：删除容器时启动配置（`start_cfg_<名>`）、专属
-绑定（`volumes_<名>`）、端口（`ports_<名>`）与作用域为它的待应用条目一并清掉，
-同名重建不会继承上一轮的设置；换来源镜像会把启动配置清回默认登录 shell，那条
-「启动配置待应用」也一并作废（它描述的已不是现状）。
+**配置的存储生命周期跟着容器走**：删除容器时启动配置（`start_cfg_<名>`）、命名启动
+配置（`start_cfg_profiles_<名>`）、专属绑定（`volumes_<名>`）、端口（`ports_<名>`）与
+作用域为它的待应用条目一并清掉，同名重建不会继承上一轮的设置；换来源镜像会把启动
+配置清回默认登录 shell，连带命名配置一起清掉，那条「启动配置待应用」也一并作废
+（它描述的已不是现状）。
+
+**命名启动配置**（`container/StartProfiles`）单独存：容器在 `start_cfg_profiles_<名>`、
+本地 Shell 在 `local_start_cfg_profiles`，每行 `名称<TAB>配置`，两段按 `StartConfig`
+的转义规则处理。当前生效配置仍只存原来的键（`start_cfg_<名>` / `local_start_cfg`），
+运行时读的永远只有它——对话框里载入一套命名配置只是填回表单，按保存才写当前键并
+登记待应用；同名保存 / 载入后改字段保存按 upsert 更新命名项并保持列表位置。本地
+「恢复默认」只清当前键，不删本地命名配置（命名项由列表里的删除管理）。
 
 标签**存的是资源名不是文案**（`pending_volumes` / `pending_start_config` /
-`pending_root`）：语言切换后状态行与菜单要跟着变，存渲染好的句子就会定格在旧语言。
+`pending_root`）：`pending_start_config` 容器与本地共用，容器条目挂在
+`container:<名>` 下、本地挂在 `local` 下，前缀不同。语言切换后状态行与菜单要跟着变，存渲染好的句子就会定格在旧语言。
 渲染在 `MainActivity.pendingLabel`，用 `getIdentifier` 还原成资源 id，再按
 `本地 Shell · X` / `所有容器 · X` / `<容器> · X` 三条格式拼出来（旧数据里的中文原样仍是
 `label`，`getIdentifier` 返回 0 时直接显示原文，不做迁移）。同一个作用域 + 同一个

@@ -4,10 +4,12 @@ import dev.dualterm.container.ImageTasks;
 import dev.dualterm.container.LaunchCommand;
 import dev.dualterm.container.RootfsSwap;
 import dev.dualterm.container.StartConfig;
+import dev.dualterm.container.StartProfiles;
 import dev.dualterm.container.TaskCancel;
 import dev.dualterm.container.TaskCancelledException;
 import dev.dualterm.container.Tz;
 import dev.dualterm.container.Volumes;
+import dev.dualterm.term.Shells;
 import dev.dualterm.util.PasteSanitize;
 import dev.dualterm.util.PendingRestart;
 
@@ -35,6 +37,8 @@ public class CfgTest {
         testLaunchCustom();
         testLaunchImage();
         testEnvOrder();
+        testLocalShell();
+        testStartProfiles();
         testTz();
         testImageConfigRoundTrip();
         testPasteEntry();
@@ -159,6 +163,136 @@ public class CfgTest {
         // 登录 shell 模式不注入镜像 env：否则 PATH 会被镜像里的写法盖掉
         p = LaunchCommand.build(BASE, StartConfig.DEFAULT, img, "/bin/sh");
         ok("shell 模式不带镜像 env", !String.join("\n", p.env).contains("IMAGE_ONLY=1"));
+    }
+
+    /* -------------------- 本地 Shell 启动配置 -------------------- */
+
+    /**
+     * 本地 Shell 复用 StartConfig：没有镜像模式，只有交互式 shell / 自定义命令。
+     * 钉三件事：模式归一（老/坏数据里的镜像模式不把本地起崩）、argv 映射（root
+     * 与非 root、自定义走 -c / su -c）、环境优先级（用户项排最后覆盖固定项）与
+     * 工作目录回落（无效路径不能交给 pty.c 静默落回 /）。
+     */
+    static void testLocalShell() throws Exception {
+        eq("本地 shell 模式名", dev.dualterm.R.string.startcfg_local_shell_name,
+                StartConfig.localModeNameRes(StartConfig.MODE_SHELL));
+        eq("本地镜像模式也按交互式显示", dev.dualterm.R.string.startcfg_local_shell_name,
+                StartConfig.localModeNameRes(StartConfig.MODE_IMAGE));
+        eq("本地自定义模式名", dev.dualterm.R.string.startcfg_custom,
+                StartConfig.localModeNameRes(StartConfig.MODE_CUSTOM));
+
+        StartConfig img = new StartConfig(StartConfig.MODE_IMAGE, "/data",
+                "ignored", new String[]{"A=1"});
+        StartConfig fixed = img.forLocal();
+        eq("镜像模式归一成交互式", StartConfig.MODE_SHELL, fixed.mode);
+        eq("归一保留工作目录", "/data", fixed.workdir);
+        eq("归一保留环境变量", "A=1", fixed.env[0]);
+        StartConfig custom = new StartConfig(StartConfig.MODE_CUSTOM, "/data", "echo hi", null);
+        eq("自定义模式原样保留", custom, custom.forLocal());
+
+        String sh = "/system/bin/sh";
+        eq("默认交互式 shell", sh + " -i", String.join(" ",
+                Shells.localCommand(sh, false, StartConfig.DEFAULT)));
+        eq("root 交互式 shell", "su", String.join(" ",
+                Shells.localCommand(sh, true, StartConfig.DEFAULT)));
+        StartConfig run = new StartConfig(StartConfig.MODE_CUSTOM, "", "echo hi", null);
+        eq("自定义命令走 sh -c", sh + " -c echo hi", String.join(" ",
+                Shells.localCommand(sh, false, run)));
+        eq("root 自定义命令走 su -c", "su -c echo hi", String.join(" ",
+                Shells.localCommand(sh, true, run)));
+        eq("空自定义命令回落交互式", sh + " -i", String.join(" ",
+                Shells.localCommand(sh, false,
+                        new StartConfig(StartConfig.MODE_CUSTOM, "", "", null))));
+        eq("空自定义命令 root 回落 su", "su", String.join(" ",
+                Shells.localCommand(sh, true,
+                        new StartConfig(StartConfig.MODE_CUSTOM, "", "", null))));
+
+        String[] base = {"HOME=/files/home", "PATH=/system/bin"};
+        String[] extra = {"PATH=/custom", "BAD", "A=1"};
+        String[] merged = Shells.mergeEnv(base, extra);
+        eq("固定环境 + 合法用户项", 4, merged.length);
+        eq("固定项在前", "HOME=/files/home", merged[0]);
+        eq("用户项在后覆盖同名", "PATH=/custom", merged[2]);
+        eq("非法环境行被跳过", "A=1", merged[3]);
+        eq("空额外环境不增项", 2, Shells.mergeEnv(base, null).length);
+
+        String home = "/data/user/0/dev.dualterm/files/home";
+        eq("空工作目录回落 home", home, Shells.localWorkdir("", home));
+        eq("相对路径回落 home", home, Shells.localWorkdir("srv", home));
+        eq("不存在的目录回落 home", home,
+                Shells.localWorkdir("/definitely/not/a/real/dt/dir", home));
+        File tmpDir = java.nio.file.Files.createTempDirectory("dt-localwd").toFile();
+        try {
+            String abs = tmpDir.getAbsolutePath().replace('\\', '/');
+            if (abs.startsWith("/")) {
+                eq("存在的绝对目录采用", abs, Shells.localWorkdir(abs, home));
+            }
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            tmpDir.delete();
+        }
+    }
+
+    /* -------------------- 命名启动配置 -------------------- */
+
+    /**
+     * 一个目标（容器 / 本地 Shell）可以存多套命名启动配置，用户选中载入后按保存才
+     * 改写当前生效配置。钉住：名称与命令里的分隔符/换行/反斜杠往返不坏、同名覆盖
+     * 保持位置、按名称匹配当前配置、删除与损坏数据的回落。
+     */
+    static void testStartProfiles() {
+        ok("空集", StartProfiles.parse("").size() == 0);
+        ok("null 也空", StartProfiles.parse(null).size() == 0);
+        StartProfiles p = StartProfiles.EMPTY
+                .put("dev", new StartConfig(StartConfig.MODE_SHELL, "/srv", "",
+                        new String[]{"LANG=C.UTF-8"}))
+                .put("svc", new StartConfig(StartConfig.MODE_CUSTOM, "", "cd /app && ./run",
+                        new String[]{"A=1", "B=two words"}));
+        eq("两条配置", 2, p.size());
+        eq("保持存入顺序", "dev", p.entries().get(0).name);
+        eq("按名称查到", "cd /app && ./run", p.find("svc").cfg.cmd);
+        ok("不存在的名称查不到", p.find("nope") == null);
+
+        // 名称与命令里的制表符、换行、反斜杠必须往返
+        String weird = "开发\t配置\n#1\\x";
+        StartConfig tricky = new StartConfig(StartConfig.MODE_CUSTOM, "/srv/a b",
+                "echo \"hi\"\ncd /srv && ./run \\\n  --x\t1", new String[]{"K=a b", "T=tab"});
+        StartProfiles p2 = p.put(weird, tricky);
+        StartProfiles back = StartProfiles.parse(p2.serialize());
+        eq("序列化往返条数", 3, back.size());
+        eq("怪名称往返", weird, back.entries().get(2).name);
+        eq("怪配置往返", tricky.cmd, back.find(weird).cfg.cmd);
+        eq("怪配置环境往返", "T=tab", back.find(weird).cfg.env[1]);
+        eq("往返后整体再序列化一致", p2.serialize(), back.serialize());
+
+        // 同名覆盖：内容更新、位置不变
+        StartProfiles replaced = p2.put("dev", new StartConfig(StartConfig.MODE_CUSTOM,
+                "/new", "updated", new String[0]));
+        eq("同名覆盖不加条数", 3, replaced.size());
+        eq("同名覆盖保持原位置", "dev", replaced.entries().get(0).name);
+        eq("同名覆盖内容更新", "/new", replaced.find("dev").cfg.workdir);
+        eq("名称首尾空白去掉", "dev", replaced.put("  dev  ", StartConfig.DEFAULT).entries()
+                .get(0).name);
+        ok("空名称被忽略", p.put("   ", StartConfig.DEFAULT).size() == p.size());
+        ok("null 配置被忽略", p.put("x", null).size() == p.size());
+
+        eq("matchName 命中当前配置", "svc",
+                p.matchName(new StartConfig(StartConfig.MODE_CUSTOM, "", "cd /app && ./run",
+                        new String[]{"A=1", "B=two words"})));
+        eq("matchName 不同靠 env 区分", "", p.matchName(new StartConfig(
+                StartConfig.MODE_CUSTOM, "", "cd /app && ./run", new String[]{"A=1"})));
+        eq("matchName 无匹配", "", StartProfiles.EMPTY.matchName(StartConfig.DEFAULT));
+
+        eq("删除后条数", 1, p.remove("dev").size());
+        ok("删除不存在原样", p.remove("nope") == p);
+        StartProfiles parsed = StartProfiles.parse(
+                "good\t" + StartConfig.DEFAULT.serialize() + "\n"
+                        + "broken-line-without-tab\n"
+                        + "bad\t\n");
+        eq("坏行被跳过只留合法项", 1, parsed.size());
+        eq("空配置也能作为命名配置保存", "good", parsed.entries().get(0).name);
+        StartProfiles trimmed = StartProfiles.parse(p.serialize() + "\r\n");
+        eq("尾部空行被忽略", 2, trimmed.size());
     }
 
     /* -------------------- 时区 -------------------- */

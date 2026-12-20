@@ -17,6 +17,12 @@
 并把 `PS1` 换成 mksh 认的写法 `${PWD:-?} $ `——mksh 的 PS1 只展开 `!` 和 `$`，
 bash 风格的 `\w` / `\$` 会原样打出来。
 
+**本地启动配置**：`Shells.localSpec` 把 `StartConfig` 翻成 argv/env/cwd：交互式为
+`/system/bin/sh -i`（root 为 `su`），自定义命令为 `sh -c <命令>`（root 为
+`su -c <命令>`）；用户环境变量由 `Shells.mergeEnv` 接在固定环境之后，`pty.c` 顺序
+`setenv` 使后者覆盖同名项；工作目录为空/相对/不存在/非目录时回落 `files/home`
+（`pty.c` 子进程 `chdir` 失败会静默落回 `/`，不能让无效路径流下去）。
+
 ## 会话进程的回收
 
 每条会话两个守护线程：`pty-read` 阻塞在 `read()` 上，`pty-wait` 阻塞在 `waitPid()`

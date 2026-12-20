@@ -31,6 +31,7 @@ import android.window.OnBackInvokedDispatcher;
 import dev.dualterm.container.ContainerRuntime;
 import dev.dualterm.container.Containers;
 import dev.dualterm.container.ImageTasks;
+import dev.dualterm.container.StartConfig;
 import dev.dualterm.container.Volumes;
 import dev.dualterm.term.LaunchSpec;
 import dev.dualterm.term.SessionService;
@@ -44,6 +45,7 @@ import dev.dualterm.ui.KeyBar;
 import dev.dualterm.ui.MenuSheet;
 import dev.dualterm.ui.SessionPicker;
 import dev.dualterm.ui.SoftKeyboard;
+import dev.dualterm.ui.StartConfigDialog;
 
 /**
  * 主界面：两个模式共用一个终端视图。
@@ -606,7 +608,8 @@ public class MainActivity extends Activity
         final long startedAt = System.currentTimeMillis();
         try {
             boolean useRoot = prefs.getBoolean("root", false);
-            LaunchSpec spec = Shells.localSpec(getApplicationContext(), useRoot);
+            StartConfig localCfg = Shells.localConfig(getApplicationContext());
+            LaunchSpec spec = Shells.localSpec(getApplicationContext(), useRoot, localCfg);
             startSession(MODE_LOCAL, null, spec, startedAt);
         } catch (Throwable t) {
             showError(getString(R.string.start_local_failed), describe(t));
@@ -1475,6 +1478,14 @@ public class MainActivity extends Activity
         return mode == 1 || mode == 2 ? mode : 0;
     }
 
+    /**
+     * 外接键盘的中文输入策略。
+     *
+     * 「自动」跟输入法窗口的可见性走：系统「使用屏幕键盘」关着时候选栏不可见，
+     * 组词变成盲打，残留拼音会以错词或原始拼音漏进命令行（实测），所以那种情况下
+     * 保持字母直发。「始终」给候选画在自己窗口里的输入法、以及 API 30 以下用；
+     * 「从不」保留「硬键盘敲命令 + 软键盘点拼音」的混用通路。
+     */
     private String takeoverLabel() {
         switch (takeoverMode()) {
             case 1:
@@ -1487,14 +1498,6 @@ public class MainActivity extends Activity
         }
     }
 
-    /**
-     * 外接键盘的中文输入策略。
-     *
-     * 「自动」跟输入法窗口的可见性走：系统「使用屏幕键盘」关着时候选栏不可见，
-     * 组词变成盲打，残留拼音会以错词或原始拼音漏进命令行（实测），所以那种情况下
-     * 保持字母直发。「始终」给候选画在自己窗口里的输入法、以及 API 30 以下用；
-     * 「从不」保留「硬键盘敲命令 + 软键盘点拼音」的混用通路。
-     */
     private String wrapColsLabel() {
         int v = prefs.getInt("wrap_cols", 0);
         if (v == TerminalView.WRAP_NO_WRAP) {
@@ -1503,18 +1506,6 @@ public class MainActivity extends Activity
         return v > 0 ? getString(R.string.wrap_fixed_value, v) : getString(R.string.wrap_follow_screen);
     }
 
-    /**
-     * 行宽。三档语义：
-     *
-     * <ul>
-     *   <li><b>跟随屏幕</b>：折行宽度 = 屏幕列数，与旧行为一致（默认）。</li>
-     *   <li><b>固定列宽</b>：逻辑行超过该宽度才折行；屏幕比它窄时横向拖动看右侧。
-     *       程序也按这个宽度排版（`ls`、`ps` 的输出宽度跟着变）。</li>
-     *   <li><b>不折行</b>：一行有内容就不折，屏幕模型按 1024 列存，横向拖动查看。
-     *       程序仍按屏幕宽排版，超宽只来自程序自己不知道宽度的输出（cat 长行、
-     *       日志、JSON），所以 vim 之类全屏应用不会被拉成 1024 列。</li>
-     * </ul>
-     */
     /**
      * 行宽。两段式：先选模式，固定列宽时才给具体列数。
      *
@@ -1838,13 +1829,15 @@ public class MainActivity extends Activity
                 new String[]{
                         getString(prefs.getBoolean("root", false)
                                 ? R.string.menu_root_on : R.string.menu_root_off),
+                        getString(R.string.menu_local_start_config,
+                                Shells.localConfig(this).describeLocal(getResources())),
                         getString(prefs.getBoolean("osc52", false)
                                 ? R.string.menu_osc52_on : R.string.menu_osc52_off),
                         getString(R.string.menu_storage,
                                 getString(hasAllFilesAccess()
                                         ? R.string.menu_granted : R.string.menu_not_granted)),
                 },
-                new int[]{7, 23, 13}));
+                new int[]{7, 34, 23, 13}));
         groups.add(new MenuSheet.Group(getString(R.string.menu_group_help),
                 new String[]{getString(R.string.menu_usage), getString(R.string.menu_about)},
                 new int[]{19, 10}));
@@ -1972,6 +1965,9 @@ public class MainActivity extends Activity
                 return true;
             case 7:
                 toggleRoot();
+                return true;
+            case 34:
+                showLocalStartConfig();
                 return true;
             case 23:
                 toggleOsc52();
@@ -2865,6 +2861,12 @@ public class MainActivity extends Activity
         updateModeButtons();
     }
 
+    /** 本地 Shell 启动配置：与容器启动配置同一套「保存只登记，重启由用户决定」规则。 */
+    private void showLocalStartConfig() {
+        StartConfigDialog.showLocal(this, () ->
+                markPending(PendingRestart.SCOPE_LOCAL, R.string.pending_start_config));
+    }
+
     /**
      * OSC 52 总开关：程序（vim `"+y`、tmux copy-mode 等）请求写系统剪贴板。
      * 默认关——终端里跑的任何程序都能摸到剪贴板是真实的安全面，
@@ -2885,13 +2887,6 @@ public class MainActivity extends Activity
         updateModeButtons();
     }
 
-    /**
-     * 把「已保存、待生效」的改动一次应用掉。
-     *
-     * <p>为什么不各自在保存时重启：绑定目录多条要改时，每条都重启一次等于反复
-     * 掐断正在跑的会话；而「运行时」这种改动又没有明确的「什么时候算改完」。
-     * 统一成先登记、再在这里集中确认，用户自己选时机，一次重启吃下全部改动。
-     */
     /**
      * 一条待应用改动的整行文字。
      *
@@ -2940,6 +2935,13 @@ public class MainActivity extends Activity
         }
     }
 
+    /**
+     * 把「已保存、待生效」的改动一次应用掉。
+     *
+     * <p>为什么不各自在保存时重启：绑定目录多条要改时，每条都重启一次等于反复
+     * 掐断正在跑的会话；而「运行时」这种改动又没有明确的「什么时候算改完」。
+     * 统一成先登记、再在这里集中确认，用户自己选时机，一次重启吃下全部改动。
+     */
     private void applyPendingChanges() {
         final java.util.List<PendingRestart.Entry> entries = PendingRestart.list(this);
         if (entries.isEmpty()) {
