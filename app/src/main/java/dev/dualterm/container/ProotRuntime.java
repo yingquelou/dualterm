@@ -4,6 +4,7 @@ import android.content.Context;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import dev.dualterm.R;
@@ -115,17 +116,14 @@ public final class ProotRuntime extends ContainerRuntime {
         if (passwd.isFile()) {
             try {
                 StringBuilder sb = new StringBuilder();
-                java.io.BufferedReader br = new java.io.BufferedReader(
+                try (java.io.BufferedReader br = new java.io.BufferedReader(
                         new java.io.InputStreamReader(
                                 new java.io.FileInputStream(passwd),
-                                java.nio.charset.StandardCharsets.UTF_8));
-                try {
+                                java.nio.charset.StandardCharsets.UTF_8))) {
                     String ln;
                     while ((ln = br.readLine()) != null) {
                         sb.append(ln).append('\n');
                     }
-                } finally {
-                    br.close();
                 }
                 String shell = Containers.loginShellFromPasswd(sb.toString(), "root");
                 if (Containers.existsInRootfs(rootfs,
@@ -159,12 +157,8 @@ public final class ProotRuntime extends ContainerRuntime {
         args.add(plan.workdir);
         args.add("/usr/bin/env");
         args.add("-i");
-        for (String e : plan.env) {
-            args.add(e);
-        }
-        for (String c : plan.command) {
-            args.add(c);
-        }
+        Collections.addAll(args, plan.env);
+        Collections.addAll(args, plan.command);
 
         return new LaunchSpec(ctx.getString(R.string.chip_container, containerName), args.toArray(new String[0]),
                 env(home, tmp), home.getAbsolutePath());

@@ -2,7 +2,6 @@ package dev.dualterm.ui;
 
 import android.app.AlertDialog;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -76,8 +75,8 @@ public final class KeyBar {
     private static final int KIND_RAW = 2;
     private static final int KIND_CURSOR = 3;
 
-    private static final String K_FULLSCREEN = "\u26f6";     // ⛶
-    private static final String K_FULLSCREEN_ON = "\u2715";  // ✕
+    private static final String K_FULLSCREEN = "⛶";     // ⛶
+    private static final String K_FULLSCREEN_ON = "✕";  // ✕
 
     /** 键目录里的一项：id 落盘、label 上屏、kind+arg 决定点击做什么。 */
     private static final class Spec {
@@ -109,10 +108,10 @@ public final class KeyBar {
             new Spec("^R", "^R", KIND_RAW, "\u0012"),
             new Spec("^U", "^U", KIND_RAW, "\u0015"),
             new Spec("^Z", "^Z", KIND_RAW, "\u001a"),
-            new Spec("LEFT", "\u2190", KIND_CURSOR, "D"),
-            new Spec("UP", "\u2191", KIND_CURSOR, "A"),
-            new Spec("DOWN", "\u2193", KIND_CURSOR, "B"),
-            new Spec("RIGHT", "\u2192", KIND_CURSOR, "C"),
+            new Spec("LEFT", "←", KIND_CURSOR, "D"),
+            new Spec("UP", "↑", KIND_CURSOR, "A"),
+            new Spec("DOWN", "↓", KIND_CURSOR, "B"),
+            new Spec("RIGHT", "→", KIND_CURSOR, "C"),
     };
 
     /** 默认键位＝改造之前那一行，原样保留观感。 */
@@ -246,31 +245,25 @@ public final class KeyBar {
         // 既省顶栏宽度，又让全屏有可见的退出入口（不再依赖长按终端）。
         btnKeyboard = makeNarrowKey(container.getContext().getString(R.string.keyboard), 15);
         btnKeyboard.setBackgroundResource(R.drawable.key_bg_func);
-        btnKeyboard.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                SoftKeyboard kbd = host.softKeyboard();
-                if (kbd == null) {
-                    return;
-                }
-                boolean willShow = !kbd.isVisible();
-                kbd.toggle();
-                // 辅助键盘和系统键盘是一套组合：开辅助键时顺带把系统键盘叫出来，
-                // 一步就绪（关辅助键不动系统键盘，IME 有自己的收起手势/返回键）
-                if (willShow && !host.imeVisible()) {
-                    host.onKeyboardShown();
-                }
+        btnKeyboard.setOnClickListener(v -> {
+            SoftKeyboard kbd = host.softKeyboard();
+            if (kbd == null) {
+                return;
+            }
+            boolean willShow = !kbd.isVisible();
+            kbd.toggle();
+            // 辅助键盘和系统键盘是一套组合：开辅助键时顺带把系统键盘叫出来，
+            // 一步就绪（关辅助键不动系统键盘，IME 有自己的收起手势/返回键）
+            if (willShow && !host.imeVisible()) {
+                host.onKeyboardShown();
             }
         });
         // 长按「⌨」= 应用菜单（原「⋯」的职责随面板并入自制键盘移交过来）。
         // 全屏下顶栏收起后 ⋮ 看不见，而键行一直在；单击是高频的键盘开关，
         // 长按给低频的管理动作。
-        btnKeyboard.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override
-            public boolean onLongClick(View v) {
-                host.onMenu(v);
-                return true;   // 长按吃掉这次触摸，松开不再触发 click
-            }
+        btnKeyboard.setOnLongClickListener(v -> {
+            host.onMenu(v);
+            return true;   // 长按吃掉这次触摸，松开不再触发 click
         });
         row.addView(btnKeyboard);
         btnKeyboard.setVisibility(buttonsVisible ? View.VISIBLE : View.GONE);
@@ -281,12 +274,7 @@ public final class KeyBar {
         btnFullscreen.setContentDescription(
                 btnFullscreen.getContext().getString(R.string.menu_fullscreen));
         btnFullscreen.setBackgroundResource(R.drawable.key_bg_func);
-        btnFullscreen.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                host.onToggleFullscreen();
-            }
-        });
+        btnFullscreen.setOnClickListener(v -> host.onToggleFullscreen());
         row.addView(btnFullscreen);
         btnFullscreen.setVisibility(buttonsVisible ? View.VISIBLE : View.GONE);
     }
@@ -328,21 +316,15 @@ public final class KeyBar {
                 .setNegativeButton(R.string.keybar_restore, null)
                 .setPositiveButton(R.string.keybar_done, null)
                 .create();
-        dlg.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override
-            public void onShow(DialogInterface d) {
-                // 「恢复默认」默认会关对话框，这里改成原地重置，方便接着挑
-                dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(
-                        new View.OnClickListener() {
-                            @Override
-                            public void onClick(View v) {
-                                host.storeQuickBar(null);
-                                load();
-                                render();
-                                fillEditor(box);
-                            }
-                        });
-            }
+        dlg.setOnShowListener(d -> {
+            // 「恢复默认」默认会关对话框，这里改成原地重置，方便接着挑
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(
+                    v -> {
+                        host.storeQuickBar(null);
+                        load();
+                        render();
+                        fillEditor(box);
+                    });
         });
         dlg.show();
     }
@@ -357,31 +339,22 @@ public final class KeyBar {
             final int index = i;
             final LinearLayout line = editorRow(box.getContext());
             line.addView(editorLabel(box.getContext(), quickKeys.get(i).label, COLOR_TEXT));
-            line.addView(stepButton(box.getContext(), "\u2191", i > 0,
-                    new Runnable() {
-                        @Override
-                        public void run() {
-                            move(index, -1);
-                            fillEditor(box);
-                        }
+            line.addView(stepButton(box.getContext(), "↑", i > 0,
+                    () -> {
+                        move(index, -1);
+                        fillEditor(box);
                     }));
-            line.addView(stepButton(box.getContext(), "\u2193", i < quickKeys.size() - 1,
-                    new Runnable() {
-                        @Override
-                        public void run() {
-                            move(index, 1);
-                            fillEditor(box);
-                        }
+            line.addView(stepButton(box.getContext(), "↓", i < quickKeys.size() - 1,
+                    () -> {
+                        move(index, 1);
+                        fillEditor(box);
                     }));
-            line.addView(stepButton(box.getContext(), "\u2715", true,
-                    new Runnable() {
-                        @Override
-                        public void run() {
-                            quickKeys.remove(index);
-                            persist();
-                            render();
-                            fillEditor(box);
-                        }
+            line.addView(stepButton(box.getContext(), "✕", true,
+                    () -> {
+                        quickKeys.remove(index);
+                        persist();
+                        render();
+                        fillEditor(box);
                     }));
             box.addView(line);
         }
@@ -393,18 +366,15 @@ public final class KeyBar {
             }
             final LinearLayout line = editorRow(box.getContext());
             line.addView(editorLabel(box.getContext(), spec.label, COLOR_DIM));
-            line.addView(stepButton(box.getContext(), "\uff0b", quickKeys.size() < MAX_KEYS,
-                    new Runnable() {
-                        @Override
-                        public void run() {
-                            if (quickKeys.size() >= MAX_KEYS) {
-                                return;
-                            }
-                            quickKeys.add(spec);
-                            persist();
-                            render();
-                            fillEditor(box);
+            line.addView(stepButton(box.getContext(), "＋", quickKeys.size() < MAX_KEYS,
+                    () -> {
+                        if (quickKeys.size() >= MAX_KEYS) {
+                            return;
                         }
+                        quickKeys.add(spec);
+                        persist();
+                        render();
+                        fillEditor(box);
                     }));
             box.addView(line);
         }
@@ -418,14 +388,11 @@ public final class KeyBar {
                                 ? R.string.menu_on : R.string.menu_off)),
                 COLOR_TEXT);
         fullLine.addView(fullLabel);
-        fullLine.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showFullscreen = !showFullscreen;
-                persist();
-                render();
-                fillEditor(box);
-            }
+        fullLine.setOnClickListener(v -> {
+            showFullscreen = !showFullscreen;
+            persist();
+            render();
+            fillEditor(box);
         });
         box.addView(fullLine);
 
@@ -490,12 +457,7 @@ public final class KeyBar {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(40), dp(40));
         lp.setMargins(dp(2), 0, 0, 0);
         b.setLayoutParams(lp);
-        b.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                action.run();
-            }
-        });
+        b.setOnClickListener(v -> action.run());
         return b;
     }
 
@@ -578,47 +540,35 @@ public final class KeyBar {
         switch (spec.kind) {
             case KIND_MOD_CTRL:
                 ctrlKey = b;
-                b.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        TerminalView t = host.terminal();
-                        if (t != null) {
-                            t.setCtrlDown(!t.isCtrlDown());
-                        }
+                b.setOnClickListener(v -> {
+                    TerminalView t = host.terminal();
+                    if (t != null) {
+                        t.setCtrlDown(!t.isCtrlDown());
                     }
                 });
                 break;
             case KIND_MOD_ALT:
                 altKey = b;
-                b.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        TerminalView t = host.terminal();
-                        if (t != null) {
-                            t.setAltDown(!t.isAltDown());
-                        }
+                b.setOnClickListener(v -> {
+                    TerminalView t = host.terminal();
+                    if (t != null) {
+                        t.setAltDown(!t.isAltDown());
                     }
                 });
                 break;
             case KIND_CURSOR:
-                b.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        TerminalView t = host.terminal();
-                        if (t != null) {
-                            t.sendCursor(spec.arg.charAt(0));
-                        }
+                b.setOnClickListener(v -> {
+                    TerminalView t = host.terminal();
+                    if (t != null) {
+                        t.sendCursor(spec.arg.charAt(0));
                     }
                 });
                 break;
             default:
-                b.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        TerminalView t = host.terminal();
-                        if (t != null) {
-                            t.sendRaw(spec.arg);
-                        }
+                b.setOnClickListener(v -> {
+                    TerminalView t = host.terminal();
+                    if (t != null) {
+                        t.sendRaw(spec.arg);
                     }
                 });
                 break;

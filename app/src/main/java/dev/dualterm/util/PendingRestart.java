@@ -85,10 +85,9 @@ public final class PendingRestart {
          */
         @Override
         public boolean equals(Object o) {
-            if (!(o instanceof Entry)) {
+            if (!(o instanceof Entry e)) {
                 return false;
             }
-            Entry e = (Entry) o;
             return scope.equals(e.scope) && label.equals(e.label);
         }
 
@@ -153,7 +152,6 @@ public final class PendingRestart {
                     at = Long.parseLong(f[2]);
                 } catch (NumberFormatException ignored) {
                     // 时刻坏了不影响这条改动本身，按旧格式处理
-                    at = 0L;
                 }
             }
             out.add(new Entry(scope, label, at));

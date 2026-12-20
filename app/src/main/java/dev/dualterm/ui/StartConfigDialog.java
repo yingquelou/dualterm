@@ -3,7 +3,6 @@ package dev.dualterm.ui;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
@@ -38,38 +37,37 @@ public final class StartConfigDialog {
 
     public static void show(final Activity activity, final Containers.Item item,
                             final Runnable onSaved) {
-        final Context ctx = activity;
-        final StartConfig cur = Containers.startConfig(ctx, item.name);
-        final ImageConfig img = Containers.imageConfig(ctx, item.image);
-        float density = ctx.getResources().getDisplayMetrics().density;
+        final StartConfig cur = Containers.startConfig(activity, item.name);
+        final ImageConfig img = Containers.imageConfig(activity, item.image);
+        float density = activity.getResources().getDisplayMetrics().density;
         int pad = (int) (18 * density);
 
-        LinearLayout box = new LinearLayout(ctx);
+        LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(pad, pad / 2, pad, 0);
 
-        TextView intro = new TextView(ctx);
+        TextView intro = new TextView(activity);
         intro.setText(R.string.startcfg_intro);
         intro.setTextSize(12);
         intro.setTextColor(0xFF9AA0AE);
         box.addView(intro);
 
         /* ---------- 启动方式 ---------- */
-        final RadioGroup group = new RadioGroup(ctx);
+        final RadioGroup group = new RadioGroup(activity);
         group.setPadding(0, (int) (6 * density), 0, 0);
 
-        final RadioButton shell = new RadioButton(ctx);
+        final RadioButton shell = new RadioButton(activity);
         shell.setText(R.string.startcfg_shell);
         shell.setId(View.generateViewId());
 
-        final RadioButton image = new RadioButton(ctx);
-        image.setText(ctx.getString(R.string.startcfg_image,
-                img.hasCommand() ? img.describe(ctx.getResources())
-                        : ctx.getString(R.string.startcfg_image_none)));
+        final RadioButton image = new RadioButton(activity);
+        image.setText(activity.getString(R.string.startcfg_image,
+                img.hasCommand() ? img.describe(activity.getResources())
+                        : activity.getString(R.string.startcfg_image_none)));
         image.setId(View.generateViewId());
         image.setEnabled(img.hasCommand());
 
-        final RadioButton custom = new RadioButton(ctx);
+        final RadioButton custom = new RadioButton(activity);
         custom.setText(R.string.startcfg_custom);
         custom.setId(View.generateViewId());
 
@@ -81,90 +79,76 @@ public final class StartConfigDialog {
         box.addView(group);
 
         /* ---------- 自定义命令 ---------- */
-        final EditText cmd = field(box, ctx, ctx.getString(R.string.startcfg_custom),
+        final EditText cmd = field(box, activity, activity.getString(R.string.startcfg_custom),
                 "cd /root/app && ./run.sh",
                 cur.cmd, false);
         cmd.setEnabled(cur.mode == StartConfig.MODE_CUSTOM);
         cmd.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
 
         /* ---------- 工作目录 ---------- */
-        final EditText workdir = field(box, ctx, ctx.getString(R.string.startcfg_workdir),
+        final EditText workdir = field(box, activity, activity.getString(R.string.startcfg_workdir),
                 img.workdir.isEmpty() ? "/root" : img.workdir, cur.workdir, false);
         workdir.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
 
         /* ---------- 环境变量 ---------- */
-        final EditText env = field(box, ctx, ctx.getString(R.string.startcfg_env),
+        final EditText env = field(box, activity, activity.getString(R.string.startcfg_env),
                 "LANG=C.UTF-8\nHOME=/root", joinLines(cur.env), true);
         env.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
 
-        group.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(RadioGroup g, int id) {
-                cmd.setEnabled(id == custom.getId());
-            }
-        });
+        group.setOnCheckedChangeListener((g, id) -> cmd.setEnabled(id == custom.getId()));
 
-        ScrollView scroll = new ScrollView(ctx);
+        ScrollView scroll = new ScrollView(activity);
         scroll.addView(box);
 
-        final AlertDialog dialog = new AlertDialog.Builder(ctx)
-                .setTitle(ctx.getString(R.string.startcfg_title, item.name))
+        final AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle(activity.getString(R.string.startcfg_title, item.name))
                 .setView(scroll)
                 .setNegativeButton(R.string.button_cancel, null)
-                .setNeutralButton(R.string.startcfg_reset, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int which) {
-                        Containers.setStartConfig(ctx, item.name, StartConfig.DEFAULT);
-                        // 只落盘 + 通知调用方；登记「待生效」是调用方的事——
-                        // 它还要顺手刷新属性页那一行和状态行，不该由对话框越界去做
-                        toast(activity, ctx.getString(R.string.startcfg_reset_toast));
-                        if (onSaved != null) {
-                            onSaved.run();
-                        }
+                .setNeutralButton(R.string.startcfg_reset, (d, which) -> {
+                    Containers.setStartConfig(activity, item.name, StartConfig.DEFAULT);
+                    // 只落盘 + 通知调用方；登记「待生效」是调用方的事——
+                    // 它还要顺手刷新属性页那一行和状态行，不该由对话框越界去做
+                    toast(activity, activity.getString(R.string.startcfg_reset_toast));
+                    if (onSaved != null) {
+                        onSaved.run();
                     }
                 })
                 .setPositiveButton(R.string.startcfg_save, null)   // 下面接管，校验不过不关窗
                 .create();
-        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override
-            public void onShow(DialogInterface d) {
-                Button ok = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-                ok.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        int mode = group.getCheckedRadioButtonId() == image.getId()
-                                ? StartConfig.MODE_IMAGE
-                                : group.getCheckedRadioButtonId() == custom.getId()
-                                ? StartConfig.MODE_CUSTOM
-                                : StartConfig.MODE_SHELL;
-                        String cmdText = cmd.getText().toString().trim();
-                        if (mode == StartConfig.MODE_CUSTOM && cmdText.isEmpty()) {
-                            toast(activity, ctx.getString(R.string.startcfg_need_cmd));
-                            return;
-                        }
-                        String wd = workdir.getText().toString().trim();
-                        if (!wd.isEmpty() && !wd.startsWith("/")) {
-                            toast(activity, ctx.getString(R.string.startcfg_need_abs));
-                            return;
-                        }
-                        String envText = env.getText().toString();
-                        StartConfig.EnvError bad = StartConfig.validateEnv(envText);
-                        if (bad != null) {
-                            toast(activity, ctx.getString(bad.messageRes, bad.args));
-                            return;
-                        }
-                        StartConfig cfg = new StartConfig(mode, wd, cmdText,
-                                StartConfig.parseEnvBlock(envText));
-                        Containers.setStartConfig(ctx, item.name, cfg);
-                        toast(activity, ctx.getString(R.string.startcfg_saved, cfg.describe(ctx.getResources())));
-                        if (onSaved != null) {
-                            onSaved.run();
-                        }
-                        dialog.dismiss();
-                    }
-                });
-            }
+        dialog.setOnShowListener(d -> {
+            Button ok = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            ok.setOnClickListener(v -> {
+                int mode = group.getCheckedRadioButtonId() == image.getId()
+                        ? StartConfig.MODE_IMAGE
+                        : group.getCheckedRadioButtonId() == custom.getId()
+                        ? StartConfig.MODE_CUSTOM
+                        : StartConfig.MODE_SHELL;
+                String cmdText = cmd.getText().toString().trim();
+                if (mode == StartConfig.MODE_CUSTOM && cmdText.isEmpty()) {
+                    toast(activity, activity.getString(R.string.startcfg_need_cmd));
+                    return;
+                }
+                String wd = workdir.getText().toString().trim();
+                if (!wd.isEmpty() && !wd.startsWith("/")) {
+                    toast(activity, activity.getString(R.string.startcfg_need_abs));
+                    return;
+                }
+                String envText = env.getText().toString();
+                StartConfig.EnvError bad = StartConfig.validateEnv(envText);
+                if (bad != null) {
+                    toast(activity, activity.getString(bad.messageRes, bad.args));
+                    return;
+                }
+                StartConfig cfg = new StartConfig(mode, wd, cmdText,
+                        StartConfig.parseEnvBlock(envText));
+                Containers.setStartConfig(activity, item.name, cfg);
+                toast(activity, activity.getString(R.string.startcfg_saved, cfg.describe(activity.getResources())));
+                if (onSaved != null) {
+                    onSaved.run();
+                }
+                dialog.dismiss();
+            });
         });
         dialog.show();
     }

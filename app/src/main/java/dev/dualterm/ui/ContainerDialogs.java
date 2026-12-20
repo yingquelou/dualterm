@@ -3,10 +3,8 @@ package dev.dualterm.ui;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
-import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -175,7 +173,7 @@ public final class ContainerDialogs {
         final Context ctx = host.context();
         final boolean scoped = container != null && !container.isEmpty();
         final List<String[]> own = Volumes.list(ctx, container);
-        final List<String[]> globals = scoped ? Volumes.list(ctx) : new java.util.ArrayList<String[]>();
+        final List<String[]> globals = scoped ? Volumes.list(ctx) : new java.util.ArrayList<>();
         AlertDialog.Builder builder = new AlertDialog.Builder(ctx);
         builder.setTitle(scoped
                 ? ctx.getString(R.string.vol_title_scoped, container)
@@ -202,14 +200,11 @@ public final class ContainerDialogs {
                         + Volumes.label(globals.get(i))
                         + ctx.getString(R.string.vol_tag_global));
             }
-            builder.setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    if (which < own.size()) {
-                        confirmRemoveVolume(container, own, which, onChanged);
-                    } else {
-                        host.toast(ctx.getString(R.string.vol_global_readonly));
-                    }
+            builder.setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                if (which < own.size()) {
+                    confirmRemoveVolume(container, own, which, onChanged);
+                } else {
+                    host.toast(ctx.getString(R.string.vol_global_readonly));
                 }
             });
         }
@@ -217,26 +212,18 @@ public final class ContainerDialogs {
         builder.setPositiveButton(scoped
                         ? ctx.getString(R.string.vol_add_scoped)
                         : ctx.getString(R.string.vol_add_global),
-                new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        showAddVolumeDialog(container, onChanged);
-                    }
-                });
+                (dialog, which) -> showAddVolumeDialog(container, onChanged));
         if (!own.isEmpty()) {
             builder.setNeutralButton(scoped
                             ? ctx.getString(R.string.vol_clear_scoped)
                             : ctx.getString(R.string.vol_clear_global),
-                    new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface dialog, int which) {
-                            Volumes.clear(host.context(), container);
-                            markVolumesPending(container);
-                            host.toast(ctx.getString(scoped
-                                    ? R.string.vol_cleared_scoped : R.string.vol_cleared_all));
-                            if (onChanged != null) {
-                                onChanged.run();
-                            }
+                    (dialog, which) -> {
+                        Volumes.clear(host.context(), container);
+                        markVolumesPending(container);
+                        host.toast(ctx.getString(scoped
+                                ? R.string.vol_cleared_scoped : R.string.vol_cleared_all));
+                        if (onChanged != null) {
+                            onChanged.run();
                         }
                     });
         }
@@ -244,12 +231,7 @@ public final class ContainerDialogs {
         android.app.AlertDialog dialog = builder.show();
         if (onChanged != null) {
             // 再挂一次 dismiss：增删已经就地刷新过了，这里兜「对话框关掉时状态有变」的情况
-            dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
-                @Override
-                public void onDismiss(DialogInterface d) {
-                    onChanged.run();
-                }
-            });
+            dialog.setOnDismissListener(d -> onChanged.run());
         }
     }
 
@@ -269,15 +251,12 @@ public final class ContainerDialogs {
                 .setMessage(host.context().getString(R.string.vol_remove_body,
                         Volumes.label(items.get(index))))
                 .setNegativeButton(R.string.button_cancel, null)
-                .setPositiveButton(R.string.dlg_delete, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        Volumes.removeAt(host.context(), container, index);
-                        markVolumesPending(container);
-                        host.toast(host.context().getString(R.string.vol_removed));
-                        if (onChanged != null) {
-                            onChanged.run();
-                        }
+                .setPositiveButton(R.string.dlg_delete, (dialog, which) -> {
+                    Volumes.removeAt(host.context(), container, index);
+                    markVolumesPending(container);
+                    host.toast(host.context().getString(R.string.vol_removed));
+                    if (onChanged != null) {
+                        onChanged.run();
                     }
                 })
                 .show();
@@ -315,12 +294,7 @@ public final class ContainerDialogs {
         browse.setPadding((int) (12 * density), 0, (int) (4 * density), 0);
         browse.setClickable(true);
         browse.setFocusable(true);
-        browse.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                pickVolumeDir(hostInput);
-            }
-        });
+        browse.setOnClickListener(v -> pickVolumeDir(hostInput));
 
         TextView guestLabel = new TextView(ctx);
         guestLabel.setText(R.string.vol_guest_label);
@@ -381,55 +355,46 @@ public final class ContainerDialogs {
                 .setPositiveButton(R.string.vol_add_confirm, null)
                 .create();
         // 校验失败不关窗：字段现在是空的（不再预填），填错一次就被关掉等于让用户从头再填。
-        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override
-            public void onShow(DialogInterface d) {
-                pendingVolumeHost = hostInput;
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
-                        new View.OnClickListener() {
-                            @Override
-                            public void onClick(View v) {
-                                String hostPath = hostInput.getText().toString().trim();
-                                String guestPath = guest.getText().toString().trim();
-                                if (hostPath.isEmpty()) {
-                                    host.toast(ctx.getString(R.string.vol_err_host_empty));
-                                    return;
-                                }
-                                File hostFile = new File(hostPath);
-                                if (!hostFile.exists()) {
-                                    host.toast(ctx.getString(R.string.vol_err_host_missing, hostPath));
-                                    return;
-                                }
-                                if (!hostFile.isDirectory()) {
-                                    host.toast(ctx.getString(R.string.vol_err_host_not_dir, hostPath));
-                                    return;
-                                }
-                                if (!guestPath.isEmpty() && !guestPath.startsWith("/")) {
-                                    host.toast(ctx.getString(R.string.vol_err_guest_abs));
-                                    return;
-                                }
-                                if (isExternalHostPath(hostPath) && !host.allFilesAccess()) {
-                                    host.toast(ctx.getString(R.string.vol_hint_no_all_files));
-                                } else if (!hostFile.canRead()) {
-                                    host.toast(ctx.getString(R.string.vol_hint_unreadable));
-                                }
-                                Volumes.add(host.context(), container, hostPath, guestPath);
-                                markVolumesPending(container);
-                                host.toast(ctx.getString(R.string.vol_added));
-                                if (onChanged != null) {
-                                    onChanged.run();
-                                }
-                                dialog.dismiss();
-                            }
-                        });
-            }
+        dialog.setOnShowListener(d -> {
+            pendingVolumeHost = hostInput;
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                    v -> {
+                        String hostPath = hostInput.getText().toString().trim();
+                        String guestPath = guest.getText().toString().trim();
+                        if (hostPath.isEmpty()) {
+                            host.toast(ctx.getString(R.string.vol_err_host_empty));
+                            return;
+                        }
+                        File hostFile = new File(hostPath);
+                        if (!hostFile.exists()) {
+                            host.toast(ctx.getString(R.string.vol_err_host_missing, hostPath));
+                            return;
+                        }
+                        if (!hostFile.isDirectory()) {
+                            host.toast(ctx.getString(R.string.vol_err_host_not_dir, hostPath));
+                            return;
+                        }
+                        if (!guestPath.isEmpty() && !guestPath.startsWith("/")) {
+                            host.toast(ctx.getString(R.string.vol_err_guest_abs));
+                            return;
+                        }
+                        if (isExternalHostPath(hostPath) && !host.allFilesAccess()) {
+                            host.toast(ctx.getString(R.string.vol_hint_no_all_files));
+                        } else if (!hostFile.canRead()) {
+                            host.toast(ctx.getString(R.string.vol_hint_unreadable));
+                        }
+                        Volumes.add(host.context(), container, hostPath, guestPath);
+                        markVolumesPending(container);
+                        host.toast(ctx.getString(R.string.vol_added));
+                        if (onChanged != null) {
+                            onChanged.run();
+                        }
+                        dialog.dismiss();
+                    });
         });
-        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override
-            public void onDismiss(DialogInterface d) {
-                if (pendingVolumeHost == hostInput) {
-                    pendingVolumeHost = null;
-                }
+        dialog.setOnDismissListener(d -> {
+            if (pendingVolumeHost == hostInput) {
+                pendingVolumeHost = null;
             }
         });
         dialog.show();
@@ -490,18 +455,15 @@ public final class ContainerDialogs {
         tv.setPadding((int) (10 * density), 0, 0, 0);
         tv.setClickable(true);
         tv.setFocusable(true);
-        tv.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                target.setText(path);
-                target.setSelection(path.length());
-            }
+        tv.setOnClickListener(v -> {
+            target.setText(path);
+            target.setSelection(path.length());
         });
         return tv;
     }
 
     /** 公共目录的真实路径（Download / DCIM / Pictures / Documents）。 */
-    @SuppressWarnings("deprecation") // getExternalStoragePublicDirectory：API 29 起过时，返回值仍是该目录的真实路径
+    // getExternalStoragePublicDirectory：API 29 起过时，返回值仍是该目录的真实路径
     private static String publicDir(String name) {
         File dir = android.os.Environment.getExternalStoragePublicDirectory(name);
         if (dir != null) {
@@ -516,27 +478,21 @@ public final class ContainerDialogs {
     /** 后台补齐镜像大小缓存（对话框只读缓存，绝不在线程里递归数几万个文件）。 */
     private void refreshImageSizesAsync() {
         final Context app = host.appContext();
-        host.background().execute(new Runnable() {
-            @Override
-            public void run() {
-                boolean changed = false;
-                try {
-                    changed = Containers.refreshImageSizes(app);
-                } catch (Throwable ignored) {
-                    // 缓存补齐失败不影响列表打开
-                }
-                if (changed) {
-                    // 大小是后台补的：补齐后重绘一次，别让镜像页一直停在「…」
-                    final boolean filled = changed;
-                    host.runOnUi(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (filled && sheet != null) {
-                                sheet.reloadIfShowing();
-                            }
-                        }
-                    });
-                }
+        host.background().execute(() -> {
+            boolean changed = false;
+            try {
+                changed = Containers.refreshImageSizes(app);
+            } catch (Throwable ignored) {
+                // 缓存补齐失败不影响列表打开
+            }
+            if (changed) {
+                // 大小是后台补的：补齐后重绘一次，别让镜像页一直停在「…」
+                final boolean filled = changed;
+                host.runOnUi(() -> {
+                    if (filled && sheet != null) {
+                        sheet.reloadIfShowing();
+                    }
+                });
             }
         });
     }
@@ -681,22 +637,19 @@ public final class ContainerDialogs {
                 .setTitle(host.context().getString(R.string.dlg_del_container_title, item.name))
                 .setMessage(R.string.dlg_del_container_body)
                 .setNegativeButton(R.string.button_cancel, null)
-                .setPositiveButton(R.string.dlg_delete, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        // 不管是不是活动容器都先停它的 tab，否则 rootfs 目录被 proot 占着删不掉
-                        host.stopContainerTabs(item.name);
-                        if (!Containers.remove(host.context(), item.name)) {
-                            host.toast(host.context().getString(R.string.dlg_del_failed, item.name));
-                            return;
-                        }
-                        host.toast(host.context().getString(R.string.dlg_deleted, item.name));
-                        // 活动容器落位（落到剩余第一个 / 空册）由 Containers.remove 统一处理
-                        host.updateStatus(Containers.items(host.context()).isEmpty()
-                                ? host.context().getString(R.string.dlg_deleted_last) : null);
-                        if (sheet != null) {
-                            sheet.reloadIfShowing();
-                        }
+                .setPositiveButton(R.string.dlg_delete, (dialog, which) -> {
+                    // 不管是不是活动容器都先停它的 tab，否则 rootfs 目录被 proot 占着删不掉
+                    host.stopContainerTabs(item.name);
+                    if (!Containers.remove(host.context(), item.name)) {
+                        host.toast(host.context().getString(R.string.dlg_del_failed, item.name));
+                        return;
+                    }
+                    host.toast(host.context().getString(R.string.dlg_deleted, item.name));
+                    // 活动容器落位（落到剩余第一个 / 空册）由 Containers.remove 统一处理
+                    host.updateStatus(Containers.items(host.context()).isEmpty()
+                            ? host.context().getString(R.string.dlg_deleted_last) : null);
+                    if (sheet != null) {
+                        sheet.reloadIfShowing();
                     }
                 })
                 .show();
@@ -740,12 +693,7 @@ public final class ContainerDialogs {
         }
         new AlertDialog.Builder(ctx)
                 .setTitle(ctx.getString(R.string.container_reimage_pick_title, item.name))
-                .setItems(names, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        confirmReimage(item, images.get(which), onDone);
-                    }
-                })
+                .setItems(names, (dialog, which) -> confirmReimage(item, images.get(which), onDone))
                 .setNegativeButton(R.string.button_cancel, null)
                 .show();
     }
@@ -762,12 +710,7 @@ public final class ContainerDialogs {
                 .setMessage(ctx.getString(R.string.container_reimage_confirm_body, sizeNote))
                 .setNegativeButton(R.string.button_cancel, null)
                 .setPositiveButton(R.string.container_reimage_confirm_button,
-                        new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        reimageAsync(item, image.name, onDone);
-                    }
-                })
+                        (dialog, which) -> reimageAsync(item, image.name, onDone))
                 .show();
     }
 
@@ -776,36 +719,27 @@ public final class ContainerDialogs {
         host.showProgress(host.context().getString(R.string.container_reimage_progress,
                 item.name, image));
         final Context app = host.appContext();
-        host.background().execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    Containers.reimage(app, item.name, image);
-                    host.runOnUi(new Runnable() {
-                        @Override
-                        public void run() {
-                            host.hideProgress();
-                            host.toast(host.context().getString(
-                                    R.string.container_reimage_done, item.name, image));
-                            if (sheet != null) {
-                                sheet.reloadIfShowing();
-                            }
-                            host.updateStatus(null);
-                            if (onDone != null) {
-                                onDone.run(); // 属性页整页重建（shell / 启动命令都变了）
-                            }
-                        }
-                    });
-                } catch (final Exception e) {
-                    host.runOnUi(new Runnable() {
-                        @Override
-                        public void run() {
-                            host.hideProgress();
-                            host.showError(host.context().getString(
-                                    R.string.container_reimage_failed_title), describe(e));
-                        }
-                    });
-                }
+        host.background().execute(() -> {
+            try {
+                Containers.reimage(app, item.name, image);
+                host.runOnUi(() -> {
+                    host.hideProgress();
+                    host.toast(host.context().getString(
+                            R.string.container_reimage_done, item.name, image));
+                    if (sheet != null) {
+                        sheet.reloadIfShowing();
+                    }
+                    host.updateStatus(null);
+                    if (onDone != null) {
+                        onDone.run(); // 属性页整页重建（shell / 启动命令都变了）
+                    }
+                });
+            } catch (final Exception e) {
+                host.runOnUi(() -> {
+                    host.hideProgress();
+                    host.showError(host.context().getString(
+                            R.string.container_reimage_failed_title), describe(e));
+                });
             }
         });
     }
@@ -839,14 +773,11 @@ public final class ContainerDialogs {
         labels[containers.size()] = ctx.getString(R.string.dlg_new_from_image);
         new AlertDialog.Builder(ctx)
                 .setTitle(R.string.dlg_container_choice_title)
-                .setItems(labels, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        if (which < containers.size()) {
-                            host.openContainerSession(containers.get(which).name);
-                        } else {
-                            newContainer();
-                        }
+                .setItems(labels, (dialog, which) -> {
+                    if (which < containers.size()) {
+                        host.openContainerSession(containers.get(which).name);
+                    } else {
+                        newContainer();
                     }
                 })
                 .setNegativeButton(R.string.button_cancel, null)
@@ -875,14 +806,11 @@ public final class ContainerDialogs {
         names[images.size()] = ctx.getString(R.string.dlg_image_source_more);
         new AlertDialog.Builder(ctx)
                 .setTitle(R.string.dlg_pick_image)
-                .setItems(names, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        if (which < images.size()) {
-                            askContainerName(images.get(which));
-                        } else {
-                            host.showImageSourceGuide();
-                        }
+                .setItems(names, (dialog, which) -> {
+                    if (which < images.size()) {
+                        askContainerName(images.get(which));
+                    } else {
+                        host.showImageSourceGuide();
                     }
                 })
                 .setNegativeButton(R.string.button_cancel, null)
@@ -904,45 +832,31 @@ public final class ContainerDialogs {
                 .setMessage(message)
                 .setView(input)
                 .setNegativeButton(R.string.button_cancel, null)
-                .setPositiveButton(R.string.dlg_create, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        createContainerAsync(input.getText().toString().trim(), image.name);
-                    }
-                })
+                .setPositiveButton(R.string.dlg_create, (dialog, which) -> createContainerAsync(input.getText().toString().trim(), image.name))
                 .show();
     }
 
     private void createContainerAsync(final String name, final String image) {
         host.showProgress(host.context().getString(R.string.dlg_creating, name));
         final Context app = host.appContext();
-        host.background().execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    final Containers.Item created = Containers.create(app, name, image);
-                    host.runOnUi(new Runnable() {
-                        @Override
-                        public void run() {
-                            host.hideProgress();
-                            Containers.setActive(host.context(), created.name);
-                            host.applyContainerMode();
-                            host.refreshModeChip();
-                            host.startContainer(created.name);
-                            if (sheet != null) {
-                                sheet.reloadIfShowing();
-                            }
-                        }
-                    });
-                } catch (final Exception e) {
-                    host.runOnUi(new Runnable() {
-                        @Override
-                        public void run() {
-                            host.hideProgress();
-                            host.showError(host.context().getString(R.string.dlg_create_failed), describe(e));
-                        }
-                    });
-                }
+        host.background().execute(() -> {
+            try {
+                final Containers.Item created = Containers.create(app, name, image);
+                host.runOnUi(() -> {
+                    host.hideProgress();
+                    Containers.setActive(host.context(), created.name);
+                    host.applyContainerMode();
+                    host.refreshModeChip();
+                    host.startContainer(created.name);
+                    if (sheet != null) {
+                        sheet.reloadIfShowing();
+                    }
+                });
+            } catch (final Exception e) {
+                host.runOnUi(() -> {
+                    host.hideProgress();
+                    host.showError(host.context().getString(R.string.dlg_create_failed), describe(e));
+                });
             }
         });
     }
@@ -952,18 +866,15 @@ public final class ContainerDialogs {
                 .setTitle(host.context().getString(R.string.dlg_del_image_title, image.name))
                 .setMessage(R.string.dlg_del_image_body)
                 .setNegativeButton(R.string.button_cancel, null)
-                .setPositiveButton(R.string.dlg_delete, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        try {
-                            Containers.removeImage(host.context(), image.name);
-                            host.toast(host.context().getString(R.string.dlg_image_deleted, image.name));
-                        } catch (Exception e) {
-                            host.toast(describe(e));
-                        }
-                        if (sheet != null) {
-                            sheet.reloadIfShowing();
-                        }
+                .setPositiveButton(R.string.dlg_delete, (dialog, which) -> {
+                    try {
+                        Containers.removeImage(host.context(), image.name);
+                        host.toast(host.context().getString(R.string.dlg_image_deleted, image.name));
+                    } catch (Exception e) {
+                        host.toast(describe(e));
+                    }
+                    if (sheet != null) {
+                        sheet.reloadIfShowing();
                     }
                 })
                 .show();
@@ -986,24 +897,16 @@ public final class ContainerDialogs {
                 .setNegativeButton(R.string.button_cancel, null)
                 .setPositiveButton(R.string.sheet_pull, null)
                 .create();
-        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override
-            public void onShow(DialogInterface d) {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
-                        new View.OnClickListener() {
-                            @Override
-                            public void onClick(View v) {
-                                String tag = input.getText().toString().trim();
-                                if (tag.isEmpty()) {
-                                    host.toast(ctx.getString(R.string.pull_need_name));
-                                    return;
-                                }
-                                dialog.dismiss();
-                                pullImageAsync(tag);
-                            }
-                        });
-            }
-        });
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String tag = input.getText().toString().trim();
+                    if (tag.isEmpty()) {
+                        host.toast(ctx.getString(R.string.pull_need_name));
+                        return;
+                    }
+                    dialog.dismiss();
+                    pullImageAsync(tag);
+                }));
         dialog.show();
     }
 
@@ -1037,20 +940,17 @@ public final class ContainerDialogs {
                 .setTitle(R.string.mirror_title)
                 .setView(box)
                 .setNegativeButton(R.string.button_cancel, null)
-                .setPositiveButton(R.string.startcfg_save, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        try {
-                            String h = Containers.setHubMirror(host.context(),
-                                    hub.getText().toString().trim());
-                            String a = Containers.setAlpineMirror(host.context(),
-                                    alpine.getText().toString().trim());
-                            host.toast(ctx.getString(R.string.mirror_saved,
-                                    h.isEmpty() ? ctx.getString(R.string.mirror_official) : h,
-                                    a.isEmpty() ? ctx.getString(R.string.mirror_official) : a));
-                        } catch (Exception e) {
-                            host.toast(ctx.getString(R.string.mirror_failed, String.valueOf(e.getMessage())));
-                        }
+                .setPositiveButton(R.string.startcfg_save, (dialog, which) -> {
+                    try {
+                        String h = Containers.setHubMirror(host.context(),
+                                hub.getText().toString().trim());
+                        String a = Containers.setAlpineMirror(host.context(),
+                                alpine.getText().toString().trim());
+                        host.toast(ctx.getString(R.string.mirror_saved,
+                                h.isEmpty() ? ctx.getString(R.string.mirror_official) : h,
+                                a.isEmpty() ? ctx.getString(R.string.mirror_official) : a));
+                    } catch (Exception e) {
+                        host.toast(ctx.getString(R.string.mirror_failed, String.valueOf(e.getMessage())));
                     }
                 })
                 .show();
@@ -1083,25 +983,10 @@ public final class ContainerDialogs {
                 .setMessage(host.context().getString(R.string.task_replace_body,
                         running == null ? "" : running.title))
                 .setNegativeButton(R.string.task_keep,
-                        new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface dialog, int which) {
-                                discardIfCached(request);
-                            }
-                        })
-                .setOnCancelListener(new DialogInterface.OnCancelListener() {
-                    @Override
-                    public void onCancel(DialogInterface dialog) {
-                        discardIfCached(request);
-                    }
-                })
+                        (dialog, which) -> discardIfCached(request))
+                .setOnCancelListener(dialog -> discardIfCached(request))
                 .setPositiveButton(R.string.task_replace_confirm,
-                        new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface dialog, int which) {
-                                tasks.replace(request);
-                            }
-                        })
+                        (dialog, which) -> tasks.replace(request))
                 .show();
     }
 
@@ -1154,29 +1039,18 @@ public final class ContainerDialogs {
             return true;
         }
         host.showProgress(host.context().getString(R.string.imp_reading));
-        host.ioLong().execute(new Runnable() {
-            @Override
-            public void run() {
-                File copied = null;
-                try {
-                    copied = copyUriToCache(uri);
-                    final File ready = copied;
-                    host.runOnUi(new Runnable() {
-                        @Override
-                        public void run() {
-                            host.hideProgress();
-                            askImportName(ready);
-                        }
-                    });
-                } catch (final Exception e) {
-                    host.runOnUi(new Runnable() {
-                        @Override
-                        public void run() {
-                            host.hideProgress();
-                            host.showError(host.context().getString(R.string.imp_read_failed), describe(e));
-                        }
-                    });
-                }
+        host.ioLong().execute(() -> {
+            try {
+                final File ready = copyUriToCache(uri);
+                host.runOnUi(() -> {
+                    host.hideProgress();
+                    askImportName(ready);
+                });
+            } catch (final Exception e) {
+                host.runOnUi(() -> {
+                    host.hideProgress();
+                    host.showError(host.context().getString(R.string.imp_read_failed), describe(e));
+                });
             }
         });
         return true;
@@ -1224,19 +1098,11 @@ public final class ContainerDialogs {
                 .setMessage(ctx.getString(R.string.imp_body, archive.getName(),
                         Containers.humanSize(archive.length()), ContainerBootstrap.abi()))
                 .setView(input)
-                .setNegativeButton(R.string.button_cancel, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        //noinspection ResultOfMethodCallIgnored
-                        archive.delete();
-                    }
+                .setNegativeButton(R.string.button_cancel, (dialog, which) -> {
+                    //noinspection ResultOfMethodCallIgnored
+                    archive.delete();
                 })
-                .setPositiveButton(R.string.sheet_import, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        importArchiveAsync(archive, input.getText().toString().trim());
-                    }
-                })
+                .setPositiveButton(R.string.sheet_import, (dialog, which) -> importArchiveAsync(archive, input.getText().toString().trim()))
                 .show();
     }
 

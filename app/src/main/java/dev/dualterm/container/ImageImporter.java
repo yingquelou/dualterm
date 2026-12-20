@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
@@ -92,21 +93,18 @@ public final class ImageImporter {
         final ContainerRuntime.Progress sink = progress;
         int entries;
         try (InputStream in = new FileInputStream(archive)) {
-            entries = TarGzExtractor.extract(in, rootfs, new TarGzExtractor.Progress() {
-                @Override
-                public void onProgress(int count, String path) {
-                    if (count % 200 == 0) {
-                        report(sink, ctx.getString(R.string.imp_progress_unpack_items,
-                                count, path));
-                    }
+            entries = TarGzExtractor.extract(in, rootfs, (count, path) -> {
+                if (count % 200 == 0) {
+                    report(sink, ctx.getString(R.string.imp_progress_unpack_items,
+                            count, path));
                 }
             });
         } catch (IOException e) {
-            Containers.deleteRecursive(rootfs.getParentFile(), Containers.imagesDir(ctx));
+            Containers.deleteImageRootfs(ctx, rootfs);
             throw e;
         }
         if (entries == 0) {
-            Containers.deleteRecursive(rootfs.getParentFile(), Containers.imagesDir(ctx));
+            Containers.deleteImageRootfs(ctx, rootfs);
             throw new ResException(Text.of(R.string.imp_err_no_entries));
         }
 
@@ -131,7 +129,7 @@ public final class ImageImporter {
 
             List<File> layers = new ArrayList<>();
             String ref;
-            ImageConfig imgCfg = ImageConfig.EMPTY;
+            ImageConfig imgCfg;
             if (dockerSave) {
                 File manifest = new File(temp, "manifest.json");
                 JSONObject first = firstManifestObject(manifest);
@@ -168,19 +166,16 @@ public final class ImageImporter {
                             Containers.humanSize(layer.length())));
                     final ContainerRuntime.Progress sink = progress;
                     try (InputStream in = new FileInputStream(layer)) {
-                        TarGzExtractor.extractLayer(in, rootfs, new TarGzExtractor.Progress() {
-                            @Override
-                            public void onProgress(int count, String path) {
-                                if (count % 300 == 0) {
-                                    report(sink, ctx.getString(R.string.imp_progress_layer_items,
-                                            label, count));
-                                }
+                        TarGzExtractor.extractLayer(in, rootfs, (count, path) -> {
+                            if (count % 300 == 0) {
+                                report(sink, ctx.getString(R.string.imp_progress_layer_items,
+                                        label, count));
                             }
                         });
                     }
                 }
             } catch (IOException e) {
-                Containers.deleteRecursive(rootfs.getParentFile(), Containers.imagesDir(ctx));
+                Containers.deleteImageRootfs(ctx, rootfs);
                 throw e;
             }
 
@@ -202,7 +197,7 @@ public final class ImageImporter {
         if (!manifest.isFile()) {
             throw new ResException(Text.of(R.string.imp_err_no_manifest));
         }
-        String text = new String(Files.readAllBytes(manifest.toPath()), "UTF-8").trim();
+        String text = new String(Files.readAllBytes(manifest.toPath()), StandardCharsets.UTF_8).trim();
         try {
             if (text.startsWith("[")) {
                 JSONArray arr = new JSONArray(text);
@@ -238,7 +233,7 @@ public final class ImageImporter {
         }
         List<File> out = new ArrayList<>();
         try {
-            JSONObject root = new JSONObject(new String(Files.readAllBytes(index.toPath()), "UTF-8"));
+            JSONObject root = new JSONObject(new String(Files.readAllBytes(index.toPath()), StandardCharsets.UTF_8));
             JSONArray manifests = root.optJSONArray("manifests");
             if (manifests == null || manifests.length() == 0) {
                 throw new ResException(Text.of(R.string.imp_err_index_no_manifests));
@@ -246,7 +241,7 @@ public final class ImageImporter {
             JSONObject desc = manifests.getJSONObject(0);
             File manifestBlob = blobFile(temp, desc.optString("digest"));
             JSONObject manifest = new JSONObject(
-                    new String(Files.readAllBytes(manifestBlob.toPath()), "UTF-8"));
+                    new String(Files.readAllBytes(manifestBlob.toPath()), StandardCharsets.UTF_8));
             JSONArray layers = manifest.optJSONArray("layers");
             if (layers == null) {
                 throw new ResException(Text.of(R.string.imp_err_oci_no_layers));
@@ -263,7 +258,7 @@ public final class ImageImporter {
     private static String ociRefName(File temp) {
         try {
             JSONObject root = new JSONObject(
-                    new String(Files.readAllBytes(new File(temp, "index.json").toPath()), "UTF-8"));
+                    new String(Files.readAllBytes(new File(temp, "index.json").toPath()), StandardCharsets.UTF_8));
             JSONArray manifests = root.optJSONArray("manifests");
             if (manifests == null || manifests.length() == 0) {
                 return null;
@@ -320,7 +315,7 @@ public final class ImageImporter {
                 return ImageConfig.EMPTY;
             }
             return ImageConfig.fromDockerJson(
-                    new JSONObject(new String(Files.readAllBytes(f.toPath()), "UTF-8")));
+                    new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)));
         } catch (Exception e) {
             return ImageConfig.EMPTY;
         }
@@ -329,14 +324,14 @@ public final class ImageImporter {
     private static ImageConfig ociConfig(File temp) {
         try {
             JSONObject root = new JSONObject(
-                    new String(Files.readAllBytes(new File(temp, "index.json").toPath()), "UTF-8"));
+                    new String(Files.readAllBytes(new File(temp, "index.json").toPath()), StandardCharsets.UTF_8));
             JSONArray manifests = root.optJSONArray("manifests");
             if (manifests == null || manifests.length() == 0) {
                 return ImageConfig.EMPTY;
             }
             File manifestBlob = blobFile(temp, manifests.getJSONObject(0).optString("digest"));
             JSONObject manifest = new JSONObject(
-                    new String(Files.readAllBytes(manifestBlob.toPath()), "UTF-8"));
+                    new String(Files.readAllBytes(manifestBlob.toPath()), StandardCharsets.UTF_8));
             JSONObject cfgDesc = manifest.optJSONObject("config");
             if (cfgDesc == null) {
                 return ImageConfig.EMPTY;
@@ -346,7 +341,7 @@ public final class ImageImporter {
                 return ImageConfig.EMPTY;
             }
             return ImageConfig.fromDockerJson(
-                    new JSONObject(new String(Files.readAllBytes(blob.toPath()), "UTF-8")));
+                    new JSONObject(new String(Files.readAllBytes(blob.toPath()), StandardCharsets.UTF_8)));
         } catch (Exception e) {
             return ImageConfig.EMPTY;
         }
@@ -375,7 +370,7 @@ public final class ImageImporter {
                                  ContainerRuntime.Progress progress) throws IOException {
         if (!new File(rootfs, "bin").isDirectory() && !new File(rootfs, "usr").isDirectory()
                 && !new File(rootfs, "etc").isDirectory()) {
-            Containers.deleteRecursive(rootfs.getParentFile(), Containers.imagesDir(ctx));
+            Containers.deleteImageRootfs(ctx, rootfs);
             throw new ResException(Text.of(R.string.imp_err_no_rootfs));
         }
 

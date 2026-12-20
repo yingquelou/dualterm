@@ -82,12 +82,7 @@ public final class ContainerSheet {
     private TextView taskRetry;
     private TextView taskClose;
     private long lastTaskNotified = -1;
-    private final ImageTasks.Observer taskObserver = new ImageTasks.Observer() {
-        @Override
-        public void onState(ImageTasks.State state) {
-            renderTask(state);
-        }
-    };
+    private final ImageTasks.Observer taskObserver = this::renderTask;
 
     // 一次读盘的结果：展开/折叠只重建视图，不再回表
     private List<Containers.Item> containers = new ArrayList<>();
@@ -229,12 +224,7 @@ public final class ContainerSheet {
         // 按镜像分组：一次遍历，别为每个镜像再扫一遍容器表
         Map<String, List<Containers.Item>> byImage = new HashMap<>();
         for (Containers.Item item : containers) {
-            List<Containers.Item> bucket = byImage.get(item.image);
-            if (bucket == null) {
-                bucket = new ArrayList<>();
-                byImage.put(item.image, bucket);
-            }
-            bucket.add(item);
+            byImage.computeIfAbsent(item.image, k -> new ArrayList<>()).add(item);
         }
 
         for (Containers.Image image : images) {

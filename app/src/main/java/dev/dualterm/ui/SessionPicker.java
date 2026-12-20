@@ -146,12 +146,9 @@ public final class SessionPicker {
             final int index = i;
             TextView row = sessionRow(labels.get(i), maxW, i == activeRow);
             A11y.asButton(row);
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    dismiss();
-                    host.onSwitchSession(index);
-                }
+            row.setOnClickListener(v -> {
+                dismiss();
+                host.onSwitchSession(index);
             });
             rows.addView(row);
         }
@@ -172,27 +169,12 @@ public final class SessionPicker {
         actions.setPadding(dp(8), dp(2), dp(8), dp(6));
         actions.addView(iconButton(R.drawable.ic_new_local,
                 activity.getString(R.string.picker_new_local),
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        host.onNewLocal();
-                    }
-                }));
+                host::onNewLocal));
         actions.addView(iconButton(R.drawable.ic_new_container, newContainerTip(),
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        host.onNewContainer();
-                    }
-                }));
+                host::onNewContainer));
         actions.addView(iconButton(R.drawable.ic_layers,
                 activity.getString(R.string.picker_containers),
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        host.onContainers();
-                    }
-                }));
+                host::onContainers));
 
         // 会话多时只滚会话区：动作行钉在面板底部，滚到第 30 个会话也还在。
         ScrollView scroll = new ScrollView(activity);
@@ -245,12 +227,7 @@ public final class SessionPicker {
             final int to = Math.max(0, Math.min(target, maxScroll));
             if (to > 0) {
                 // 布局完成前 scrollTo 会被 clamp 回 0，延到下一帧
-                scroll.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        scroll.scrollTo(0, to);
-                    }
-                });
+                scroll.post(() -> scroll.scrollTo(0, to));
             }
         }
 
@@ -315,19 +292,13 @@ public final class SessionPicker {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(44), dp(44));
         lp.setMargins(dp(4), 0, dp(4), 0);
         b.setLayoutParams(lp);
-        b.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                dismiss();
-                action.run();
-            }
+        b.setOnClickListener(v -> {
+            dismiss();
+            action.run();
         });
-        b.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override
-            public boolean onLongClick(View v) {
-                Toast.makeText(activity, tip, Toast.LENGTH_SHORT).show();
-                return true;
-            }
+        b.setOnLongClickListener(v -> {
+            Toast.makeText(activity, tip, Toast.LENGTH_SHORT).show();
+            return true;
         });
         return b;
     }

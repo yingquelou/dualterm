@@ -58,8 +58,7 @@ public final class TarGzExtractor {
         List<String> names = new ArrayList<>();
         byte[] header = new byte[512];
         String pendingName = null;
-        InputStream in = decompress(source);
-        try {
+        try (InputStream in = decompress(source)) {
             while (readFully(in, header, 512)) {
                 TaskCancel.check();
                 if (isZeroBlock(header)) {
@@ -73,14 +72,14 @@ public final class TarGzExtractor {
                     name = prefix + "/" + name;
                 }
                 if (type == 'x') {
-                    String[] pax = parsePax(new String(readData(in, size), "UTF-8"));
+                    String[] pax = parsePax(new String(readData(in, size), StandardCharsets.UTF_8));
                     if (pax[0] != null) {
                         pendingName = pax[0];
                     }
                     continue;
                 }
                 if (type == 'L') {
-                    pendingName = trimNul(new String(readData(in, size), "UTF-8"));
+                    pendingName = trimNul(new String(readData(in, size), StandardCharsets.UTF_8));
                     continue;
                 }
                 if (pendingName != null) {
@@ -96,8 +95,6 @@ public final class TarGzExtractor {
                     break;
                 }
             }
-        } finally {
-            in.close();
         }
         return names;
     }
@@ -118,8 +115,7 @@ public final class TarGzExtractor {
         String pendingLinkName = null;
         int entries = 0;
 
-        InputStream in = decompress(source);
-        try {
+        try (InputStream in = decompress(source)) {
             while (readFully(in, header, 512)) {
                 TaskCancel.check();
                 if (isZeroBlock(header)) {
@@ -139,7 +135,7 @@ public final class TarGzExtractor {
                 if (type == 'x' || type == 'g') {
                     byte[] data = readData(in, size);
                     if (type == 'x') {
-                        String[] pax = parsePax(new String(data, "UTF-8"));
+                        String[] pax = parsePax(new String(data, StandardCharsets.UTF_8));
                         if (pax[0] != null) {
                             pendingName = pax[0];
                         }
@@ -151,11 +147,11 @@ public final class TarGzExtractor {
                 }
                 // GNU 长文件名 / 长链接名
                 if (type == 'L') {
-                    pendingName = trimNul(new String(readData(in, size), "UTF-8"));
+                    pendingName = trimNul(new String(readData(in, size), StandardCharsets.UTF_8));
                     continue;
                 }
                 if (type == 'K') {
-                    pendingLinkName = trimNul(new String(readData(in, size), "UTF-8"));
+                    pendingLinkName = trimNul(new String(readData(in, size), StandardCharsets.UTF_8));
                     continue;
                 }
                 if (pendingName != null) {
@@ -204,7 +200,7 @@ public final class TarGzExtractor {
                     ensureDir(out, destDir);
                     skipEntry(in, size);
                 } else if (type == '0' || type == 0 || type == '7') {
-                    writeFile(in, out, size, copyBuf, (mode & 0111) != 0, destDir);
+                    writeFile(in, out, size, copyBuf, (mode & 0b001_001_001) != 0, destDir);
                 } else if (type == '2') {
                     makeSymlink(destDir, out, linkName);
                     skipEntry(in, size);
@@ -220,8 +216,6 @@ public final class TarGzExtractor {
                     progress.onProgress(entries, clean);
                 }
             }
-        } finally {
-            in.close();
         }
         return entries;
     }
@@ -353,7 +347,7 @@ public final class TarGzExtractor {
         }
     }
 
-    /** 解析符号链接目标（支持绝对路径与相对路径，最多跟随 5 跳）。 */
+    /** 解析符号链接目标（支持绝对路径与相对路径，软链接由 getCanonicalFile 自行展开）。 */
     private static File resolveLinkTarget(File destDir, File link, String target) {
         File current;
         if (target.startsWith("/")) {
@@ -362,21 +356,11 @@ public final class TarGzExtractor {
             File parent = link.getParentFile();
             current = new File(parent == null ? destDir : parent, target);
         }
-        for (int hop = 0; hop < 5; hop++) {
-            try {
-                current = current.getCanonicalFile();
-            } catch (IOException ignored) {
-                return current;
-            }
-            if (!current.exists()) {
-                return current;
-            }
-            if (current.isFile() && current.length() > 0) {
-                return current;
-            }
+        try {
+            return current.getCanonicalFile();
+        } catch (IOException ignored) {
             return current;
         }
-        return current;
     }
 
     /** 目标位置若是符号链接，先删掉，避免写入顺着链接跑到 rootfs 外。 */

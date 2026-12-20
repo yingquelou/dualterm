@@ -4,6 +4,7 @@ import android.content.Context;
 
 import java.io.File;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -100,21 +101,18 @@ public final class Shells {
             process = new ProcessBuilder(argv).redirectErrorStream(true).start();
             final Process p = process;
             final StringBuilder sb = new StringBuilder();
-            Thread reader = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    try (InputStream in = p.getInputStream()) {
-                        byte[] buf = new byte[4096];
-                        int n;
-                        while ((n = in.read(buf)) > 0) {
-                            sb.append(new String(buf, 0, n, "UTF-8"));
-                            if (sb.length() > 65536) {
-                                break;
-                            }
+            Thread reader = new Thread(() -> {
+                try (InputStream in = p.getInputStream()) {
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        sb.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+                        if (sb.length() > 65536) {
+                            break;
                         }
-                    } catch (Exception ignored) {
-                        // 进程被杀或流关闭时读到 IOException，正常路径
                     }
+                } catch (Exception ignored) {
+                    // 进程被杀或流关闭时读到 IOException，正常路径
                 }
             }, "exec-capture-reader");
             reader.setDaemon(true);

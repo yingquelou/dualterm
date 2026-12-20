@@ -9,6 +9,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
 import android.util.AttributeSet;
 import android.view.KeyEvent;
@@ -109,30 +110,6 @@ public class TerminalView extends View {
     private ModifierWatcher modifierWatcher;
     private LongPressListener longPressListener;
     private boolean longPressFired;
-    private final Runnable longPressRunnable = new Runnable() {
-        @Override
-        public void run() {
-            // 不管有没有监听者，长按都算「被长按吃掉」：否则按住稍久再松手会
-            // 退化成一次点击（点终端 = 切键盘），手感上像误触
-            longPressFired = true;
-            // 选区接管长按（非鼠标模式，或 Shift 直通的手势）：
-            // 落点所在的词直接选中，后续 MOVE 继续扩展、UP 固定并弹浮动条
-            if (longPressForSelect && session != null && session.isRunning()) {
-                startSelectionAt(selTouchX, selTouchY, true);
-                return;
-            }
-            if (longPressListener == null) {
-                return;
-            }
-            // 鼠标模式下长按是「打开菜单」，得先给程序补一个松开，
-            // 否则 vim 会一直以为左键按着不放
-            if (mouseDown && session != null) {
-                mouseDown = false;
-                send(session.getEmulator().mouseReport(0, lastMouseCol, lastMouseRow, true, false));
-            }
-            longPressListener.onLongPress();
-        }
-    };
 
     public void setLongPressListener(LongPressListener listener) {
         this.longPressListener = listener;
@@ -310,6 +287,28 @@ public class TerminalView extends View {
     private int selWordStartRow, selWordStartCol, selWordEndRow, selWordEndCol;
     /** DOWN 时刻快照：长按是否允许转成选区（鼠标上报模式下归程序）。 */
     private boolean longPressForSelect;
+    private final Runnable longPressRunnable = () -> {
+        // 不管有没有监听者，长按都算「被长按吃掉」：否则按住稍久再松手会
+        // 退化成一次点击（点终端 = 切键盘），手感上像误触
+        longPressFired = true;
+        // 选区接管长按（非鼠标模式，或 Shift 直通的手势）：
+        // 落点所在的词直接选中，后续 MOVE 继续扩展、UP 固定并弹浮动条
+        if (longPressForSelect && session != null && session.isRunning()) {
+            startSelectionAt(selTouchX, selTouchY, true);
+            return;
+        }
+        if (longPressListener == null) {
+            return;
+        }
+        // 鼠标模式下长按是「打开菜单」，得先给程序补一个松开，
+        // 否则 vim 会一直以为左键按着不放
+        if (mouseDown && session != null) {
+            mouseDown = false;
+            send(session.getEmulator().mouseReport(0, lastMouseCol, lastMouseRow, true, false));
+        }
+        longPressListener.onLongPress();
+    };
+
     /** 硬件键盘 Shift+按下：本手势不再上报程序，走本地选区（xterm shift override）。 */
     private boolean shiftSelect;
 
@@ -760,12 +759,7 @@ public class TerminalView extends View {
         // 等焦点回来补发一次
         if (hasWindowFocus && pendingImeShow) {
             pendingImeShow = false;
-            post(new Runnable() {
-                @Override
-                public void run() {
-                    showIme();
-                }
-            });
+            post(this::showIme);
         }
         if (session == null) {
             return;
@@ -857,16 +851,13 @@ public class TerminalView extends View {
                 .setTitle(R.string.paste_multi_title)
                 .setView(box)
                 .setNegativeButton(R.string.button_cancel, null)
-                .setPositiveButton(R.string.menu_paste, new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                        if (mute.isChecked()) {
-                            ctx.getSharedPreferences("dualterm",
-                                    android.content.Context.MODE_PRIVATE)
-                                    .edit().putBoolean("paste_confirm", false).apply();
-                        }
-                        doPaste(text);
+                .setPositiveButton(R.string.menu_paste, (dialog, which) -> {
+                    if (mute.isChecked()) {
+                        ctx.getSharedPreferences("dualterm",
+                                Context.MODE_PRIVATE)
+                                .edit().putBoolean("paste_confirm", false).apply();
                     }
+                    doPaste(text);
                 })
                 .show();
     }
@@ -910,16 +901,13 @@ public class TerminalView extends View {
         }
         final boolean bracketed = s.getEmulator().isBracketedPaste();
         final String payload = bracketed ? "\u001b[200~" + text + "\u001b[201~" : text;
-        PASTE_EXECUTOR.execute(new Runnable() {
-            @Override
-            public void run() {
-                byte[] data = payload.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                int off = 0;
-                while (off < data.length && s.isRunning()) {
-                    int n = Math.min(8192, data.length - off);
-                    s.writeBytes(data, off, n);
-                    off += n;
-                }
+        PASTE_EXECUTOR.execute(() -> {
+            byte[] data = payload.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            int off = 0;
+            while (off < data.length && s.isRunning()) {
+                int n = Math.min(8192, data.length - off);
+                s.writeBytes(data, off, n);
+                off += n;
             }
         });
         scrollOffset = 0;
@@ -1535,7 +1523,7 @@ public class TerminalView extends View {
                     copySelection();
                 } else if (i == SEL_BAR_ALL) {
                     selectAllSelection();
-                } else {
+                } else if (i == SEL_BAR_CANCEL) {
                     clearSelection();
                 }
                 return;
@@ -1815,13 +1803,10 @@ public class TerminalView extends View {
     }
 
     /** 节流窗口的补发尾巴：延迟 A11Y_NOTIFY_MS 后若仍有 pending 就发一次。 */
-    private final Runnable a11yPendingRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (a11yPending) {
-                dispatchA11yChanged(seenA11yTotal, seenA11yContentHash,
-                        android.os.SystemClock.uptimeMillis());
-            }
+    private final Runnable a11yPendingRunnable = () -> {
+        if (a11yPending) {
+            dispatchA11yChanged(seenA11yTotal, seenA11yContentHash,
+                    android.os.SystemClock.uptimeMillis());
         }
     };
 
@@ -1964,24 +1949,21 @@ public class TerminalView extends View {
     private int appliedContent = -1;
     private int appliedPty = -1;
 
-    private final Runnable gridApply = new Runnable() {
-        @Override
-        public void run() {
-            if (gridListener == null) {
-                return;
-            }
-            int pty = resolvePtyCols();
-            if (gridRows == appliedRows && contentCols == appliedContent && pty == appliedPty) {
-                return;
-            }
-            appliedRows = gridRows;
-            appliedContent = contentCols;
-            appliedPty = pty;
-            gridListener.onGridChanged(gridRows, contentCols, pty);
-            // 去抖把 resize 推到了尺寸稳定之后，那时已经不会再触发 onSizeChanged 的重绘，
-            // 必须自己补一帧——否则变矮时画面停在旧内容上（行数少了，看到的还是原来那几行）
-            invalidate();
+    private final Runnable gridApply = () -> {
+        if (gridListener == null) {
+            return;
         }
+        int pty = resolvePtyCols();
+        if (gridRows == appliedRows && contentCols == appliedContent && pty == appliedPty) {
+            return;
+        }
+        appliedRows = gridRows;
+        appliedContent = contentCols;
+        appliedPty = pty;
+        gridListener.onGridChanged(gridRows, contentCols, pty);
+        // 去抖把 resize 推到了尺寸稳定之后，那时已经不会再触发 onSizeChanged 的重绘，
+        // 必须自己补一帧——否则变矮时画面停在旧内容上（行数少了，看到的还是原来那几行）
+        invalidate();
     };
 
     /**
@@ -3046,14 +3028,6 @@ public class TerminalView extends View {
                 wheelMode = false;
                 return true;
             case MotionEvent.ACTION_UP:
-                removeCallbacks(longPressRunnable);
-                if (mouseDown) {
-                    mouseDown = false;
-                    send(emulator.mouseReport(0, col, row, true, false));
-                }
-                dragging = false;
-                wheelMode = false;
-                return true;
             case MotionEvent.ACTION_CANCEL:
                 removeCallbacks(longPressRunnable);
                 if (mouseDown) {
@@ -3147,7 +3121,10 @@ public class TerminalView extends View {
                 } else {
                     sendCommitted(s);
                 }
-                getEditable().clear();
+                Editable editable = getEditable();
+                if (editable != null) {
+                    editable.clear();
+                }
                 return true;
             }
 
@@ -3159,8 +3136,11 @@ public class TerminalView extends View {
                     return true;
                 }
                 // IME 强制收尾（切焦点/按实体键等）：composing 里的内容照常提交
-                sendCommitted(getEditable().toString());
-                getEditable().clear();
+                Editable editable = getEditable();
+                if (editable != null) {
+                    sendCommitted(editable.toString());
+                    editable.clear();
+                }
                 return true;
             }
 
@@ -3198,7 +3178,7 @@ public class TerminalView extends View {
              * <p>粘贴必须自己接：基类会绕开 {@code commitText} 直接把剪贴板内容塞进
              * Editable，多行文本于是从另一条路漏进 PTY（没有确认、没有括号粘贴）。
              * 所有入口——菜单、Ctrl+Shift+V、输入法工具条、输入法提交——最终都落到
-             * {@link #pasteText}，行为只有一套。
+             * {@link TerminalView#pasteText(String)}，行为只有一套。
              */
             @Override
             public boolean performContextMenuAction(int id) {

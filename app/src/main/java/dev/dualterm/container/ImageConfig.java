@@ -3,6 +3,7 @@ package dev.dualterm.container;
 import dev.dualterm.R;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -63,12 +64,8 @@ public final class ImageConfig {
     /** Docker 语义：ENTRYPOINT 在前、CMD 作为默认参数在后。 */
     public String[] command() {
         List<String> out = new ArrayList<>();
-        for (String s : entrypoint) {
-            out.add(s);
-        }
-        for (String s : cmd) {
-            out.add(s);
-        }
+        Collections.addAll(out, entrypoint);
+        Collections.addAll(out, cmd);
         return out.toArray(new String[0]);
     }
 

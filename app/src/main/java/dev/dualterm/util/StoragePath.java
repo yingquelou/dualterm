@@ -99,7 +99,7 @@ public final class StoragePath {
     }
 
     /** 内置存储根。 */
-    @SuppressWarnings("deprecation") // getExternalStorageDirectory：从 API 29 起被标记过时，但返回值仍是主存储的真实路径
+    // getExternalStorageDirectory：从 API 29 起被标记过时，但返回值仍是主存储的真实路径
     private static String primaryRoot() {
         File dir = Environment.getExternalStorageDirectory();
         return dir == null ? null : dir.getAbsolutePath();

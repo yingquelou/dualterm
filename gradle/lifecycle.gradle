@@ -18,6 +18,9 @@
 // 注意：脚本插件编译期看不到 AGP 的类，`import` 与全限定名都会被当成动态属性。
 // 用 variant 自己的 classloader 取 SingleArtifact.APK——AGP 的类一定在它上面。
 
+import java.util.regex.Pattern
+import java.util.zip.ZipFile
+
 def dtRoot = rootProject.projectDir
 def isWindows = System.getProperty('os.name').toLowerCase().contains('windows')
 
@@ -28,7 +31,7 @@ def isWindows = System.getProperty('os.name').toLowerCase().contains('windows')
 // 需要指定具体解释器时用 -Pdt.bash=... / -Pdt.python=...（或同名大写环境变量）。
 def findExe = { String exeName ->
     def sysRoot = (System.getenv('SystemRoot') ?: 'C:\\Windows').toLowerCase()
-    for (String dir : (System.getenv('PATH') ?: '').split(java.util.regex.Pattern.quote(File.pathSeparator))) {
+    for (String dir : (System.getenv('PATH') ?: '').split(Pattern.quote(File.pathSeparator))) {
         if (!dir) continue
         if (isWindows && dir.toLowerCase().startsWith(sysRoot)) continue
         def exe = new File(dir, isWindows ? "${exeName}.exe" : exeName)
@@ -45,6 +48,11 @@ def dtPython = project.findProperty('dt.python')
         ?: System.getenv('DT_PYTHON')
         ?: findExe(isWindows ? 'python' : 'python3')
         ?: (isWindows ? 'python' : 'python3')
+
+// 外部命令一律经 ProviderFactory.exec 执行（Project.exec 在 Gradle 8.14 已弃用）。
+def dtProviders = providers
+// android 扩展在脚本求值时已由 AGP 注册；提前取住，避免任务执行期访问 Task.project（Gradle 8.14 弃用）。
+def dtAndroid = project.extensions.getByName('android')
 
 // ------------------------------------------------- JNI 接口：javac 生成头，C 只 include
 // native 方法的签名（参数类型、顺序）此前是在 pty.c 里手抄一份，靠注释提醒"必须与
@@ -139,21 +147,21 @@ androidComponents {
                 logger.lifecycle("校验 ${apk.name}（${apk.length()} 字节）")
 
                 // 1. 体积账：按桶核对，超支点名到桶（规则见 docs/dev/scope.md 第三节第 3 条）
-                project.exec {
+                dtProviders.exec {
                     workingDir dtRoot   // 脚本按仓库根解析 tools/apk-budget.tsv
                     commandLine dtPython, 'tools/check_apk_budget.py', apk.absolutePath
-                }
+                }.result.get().assertNormalExitValue()
                 // 2. Android 15+ 的 16KB 内存页：ELF 的 PT_LOAD 必须 0x4000 对齐
-                project.exec {
+                dtProviders.exec {
                     workingDir dtRoot
                     commandLine dtPython, 'tools/check_16k_align.py', apk.absolutePath
-                }
+                }.result.get().assertNormalExitValue()
 
                 // 3. 包内 ABI 清单：两个真机 ABI 的 proot 必须都在，x86_64 必须不在。
                 //    用 ZipFile 直接读，不落临时清单文件——此前 `unzip -l | grep -q` 会因为
                 //    grep 提前关管道让 unzip 收到 SIGPIPE，pipefail 下把「有」判成「没有」。
                 def names = []
-                def zip = new java.util.zip.ZipFile(apk)
+                def zip = new ZipFile(apk)
                 try {
                     zip.entries().each { names << it.name }
                 } finally {
@@ -188,7 +196,7 @@ androidComponents {
                     throw new GradleException("${headerName} 里没解析到任何 JNIEXPORT——生成头的格式变了，改这条正则")
                 }
                 // NDK 自带的 llvm-nm：只看动态符号表（.dynsym），不要求未 strip
-                def ndk = project.extensions.getByName('android').ndkDirectory
+                def ndk = dtAndroid.ndkDirectory
                 String host = isWindows ? 'windows-x86_64'
                         : (System.getProperty('os.name').toLowerCase().contains('mac') ? 'darwin-x86_64' : 'linux-x86_64')
                 def nm = new File(ndk, "toolchains/llvm/prebuilt/${host}/bin/llvm-nm${isWindows ? '.exe' : ''}")
@@ -199,7 +207,7 @@ androidComponents {
                     String soName = "lib/${abi}/libptyterm.so"
                     def tmp = File.createTempFile('libptyterm', '.so')
                     try {
-                        def zip2 = new java.util.zip.ZipFile(apk)
+                        def zip2 = new ZipFile(apk)
                         try {
                             def entry = zip2.getEntry(soName)
                             if (entry == null) {
@@ -211,12 +219,11 @@ androidComponents {
                         } finally {
                             zip2.close()
                         }
-                        def out = new ByteArrayOutputStream()
-                        project.exec {
+                        def nmRun = dtProviders.exec {
                             commandLine nm.absolutePath, '-D', '--defined-only', tmp.absolutePath
-                            standardOutput = out
                         }
-                        def defined = out.toString('UTF-8').readLines()
+                        nmRun.result.get().assertNormalExitValue()
+                        def defined = nmRun.standardOutput.asText.get().readLines()
                                 .findAll { it.trim() }
                                 .collect { it.trim().split(/\s+/).last() } as Set
                         def missing = declared - defined

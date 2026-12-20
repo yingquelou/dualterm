@@ -37,7 +37,7 @@ sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
 # android-37.2-beta3 / build-tools 37 / NDK 30，`ls | tail -1` 会把它们记成实际值，
 # 而真正参与编译的是 compileSdk 36 与 ndkVersion 28.2.13676358。3.13.0 的
 # BUILDINFO 就是这么写成 beta 版的，审核方照着 build.gradle 会对不上。
-compile_sdk="$(sed -n 's/^[[:space:]]*compileSdk[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle 2>/dev/null | head -1)"
+compile_sdk="$(sed -n -E 's/^[[:space:]]*compileSdk[[:space:]]*=?[[:space:]]*([0-9][0-9]*).*/\1/p' app/build.gradle 2>/dev/null | head -1)"
 ndk_decl="$(sed -n "s/.*ndkVersion[[:space:]]*=[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" app/build.gradle 2>/dev/null | head -1)"
 platform="android-${compile_sdk:-unknown}"
 # build-tools 由 AGP 自己选，这里只能给出「与 compileSdk 同主版本的最高一份」

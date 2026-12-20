@@ -59,10 +59,9 @@ public final class Text {
 
     @Override
     public boolean equals(Object o) {
-        if (!(o instanceof Text)) {
+        if (!(o instanceof Text t)) {
             return false;
         }
-        Text t = (Text) o;
         return res == t.res && java.util.Arrays.equals(args, t.args);
     }
 

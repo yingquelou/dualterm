@@ -89,7 +89,7 @@ public final class ContainerBootstrap {
             return bin;
         }
         // nativeLibraryDir 里没有 libproot.so：说明这个 ABI 的运行时没打进 APK
-        throw new IOException(ctx.getString(R.string.bootstrap_no_proot, abi(), abi(), abi()));
+        throw new IOException(ctx.getString(R.string.bootstrap_no_proot, abi()));
     }
 
     /* -------------------- 根文件系统 -------------------- */
@@ -100,26 +100,15 @@ public final class ContainerBootstrap {
      * 旧版升级用户的数据迁移见 Containers.ensureBootstrap。
      */
 
-    public static void wipeRootfs(Context ctx) {
-        File container = containerDir(ctx);
-        Containers.deleteRecursive(rootfsDir(ctx), container);
-        File marker = new File(container, ".rootfs-" + abi() + ".ok");
-        //noinspection ResultOfMethodCallIgnored
-        marker.delete();
-    }
-
     /* -------------------- 资源与文件工具 -------------------- */
-
-    private static void report(ContainerRuntime.Progress progress, String message) {
-        if (progress != null) {
-            progress.onProgress(message);
-        }
-    }
 
     /** 保留给未来可能的小体积 assets（如离线脚本）；当前没有调用方。 */
     @SuppressWarnings("unused")
     public static void copyAsset(Context ctx, String assetPath, File dest) throws IOException {
-        Fs.ensureDir(dest.getParentFile());
+        File parent = dest.getParentFile();
+        if (parent != null) {
+            Fs.ensureDir(parent);
+        }
         try (InputStream in = ctx.getAssets().open(assetPath);
              FileOutputStream out = new FileOutputStream(dest)) {
             byte[] buf = new byte[64 * 1024];

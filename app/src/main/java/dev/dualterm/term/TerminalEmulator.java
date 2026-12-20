@@ -507,10 +507,9 @@ public final class TerminalEmulator {
         }
 
         int n = out.size();
-        int maxStart = Math.max(0, n - rows);
         // 窗口底部对齐：终端显示的是「最新输出」，转屏后不该把内容推进 scrollback 再看一片空。
         // 光标行通常在流的末尾附近，天然可见；只有清屏后光标退回顶部这类情形才需要上移窗口兜底。
-        int screenStart = maxStart;
+        int screenStart = Math.max(0, n - rows);
         if (cursorOutAbs >= 0 && !altActive && cursorOutAbs < screenStart) {
             screenStart = Math.max(0, cursorOutAbs - rows + 1);
         }
@@ -952,6 +951,9 @@ public final class TerminalEmulator {
         int startCol = c;
         while (true) {
             Line li = getGlobalLine(startRow);
+            if (li == null) {
+                break;
+            }
             while (startCol > 0 && wordClassAt(li, startCol - 1) == cls) {
                 startCol--;
             }
@@ -971,6 +973,9 @@ public final class TerminalEmulator {
         int endCol = c;
         while (true) {
             Line li = getGlobalLine(endRow);
+            if (li == null) {
+                break;
+            }
             int last = li.text.length - 1;
             while (endCol < last && wordClassAt(li, endCol + 1) == cls) {
                 endCol++;
@@ -1833,13 +1838,7 @@ public final class TerminalEmulator {
     }
 
     private static int clamp(int v, int min, int max) {
-        if (v < min) {
-            return min;
-        }
-        if (v > max) {
-            return max;
-        }
-        return v;
+        return Math.max(min, Math.min(max, v));
     }
 
     /* -------------------- 模式与 SGR -------------------- */

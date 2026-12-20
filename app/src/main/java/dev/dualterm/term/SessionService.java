@@ -52,16 +52,13 @@ public final class SessionService extends Service {
     private static boolean pendingStop;
     private static final android.os.Handler MAIN =
             new android.os.Handler(android.os.Looper.getMainLooper());
-    private static final Runnable STOP_TASK = new Runnable() {
-        @Override
-        public void run() {
-            if (!pendingStop || appContext == null) {
-                return;
-            }
-            pendingStop = false;
-            syncedCount = -1;
-            appContext.stopService(new Intent(appContext, SessionService.class));
+    private static final Runnable STOP_TASK = () -> {
+        if (!pendingStop || appContext == null) {
+            return;
         }
+        pendingStop = false;
+        syncedCount = -1;
+        appContext.stopService(new Intent(appContext, SessionService.class));
     };
 
     /** 会话数变化时调一次：count <= 0 表示收摊。 */

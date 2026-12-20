@@ -6,7 +6,6 @@
 <resources>
     <string name="app_name">雙態終端</string>
     <string name="mode_local">本機</string>
-    <string name="mode_container">容器</string>
     <string name="menu">應用程式選單</string>
     <string name="keyboard">⌨</string>
     <string name="copy_output">複製輸出</string>
@@ -460,10 +459,6 @@
     <string name="mirror_saved">映像來源已儲存：Hub %1$s / Alpine %2$s</string>
     <string name="mirror_official">官方直連</string>
     <string name="mirror_failed">儲存失敗：%1$s</string>
-    <string name="pull_in_progress">正在拉取 %1$s …</string>
-    <string name="pull_progress">拉取 %1$s …</string>
-    <string name="pull_done">已拉取 %1$s（點下方的映像查看屬性，或以此建立容器）</string>
-    <string name="pull_failed">拉取失敗</string>
     <string name="imp_no_picker">沒有可用的檔案選擇器：%1$s</string>
     <string name="imp_reading">讀取封存檔…</string>
     <string name="imp_read_failed">讀取檔案失敗</string>
@@ -471,11 +466,6 @@
     <string name="imp_name_hint">留空則用封存檔裡的名稱，例如 alpine:3.20</string>
     <string name="imp_title">匯入映像</string>
     <string name="imp_body">%1$s（%2$s）\n\n支援 docker export 的扁平 rootfs tar，也支援 docker save 的分層 tar（含 .wh. 白化）。\n匯入的映像架構必須與裝置一致：%3$s</string>
-    <string name="imp_progress">匯入映像…</string>
-    <string name="imp_done_title">匯入完成</string>
-    <string name="imp_done_body">已匯入 %1$s\n格式：%2$s\n層數：%3$d\n\n下一步：映像頁裡點它 → 「以此建立容器」；或主控台裡 docker run --name c1 %1$s</string>
-    <string name="imp_failed">匯入失敗</string>
-    <string name="about_ok_done">好的</string>
     <string name="ports_empty">連接埠為空</string>
     <string name="ports_tcp_only">僅支援 tcp 連接埠（%1$s）</string>
     <string name="ports_no_ipv6">不支援 IPv6 寫法（%1$s）</string>
@@ -558,8 +548,6 @@
     <string name="cli_info_bind">%1$d 個全域目錄</string>
     <string name="cli_info_active_extra">"（目前容器 %1$s 另有 %2$d 個專屬）"</string>
     <string name="cli_images_empty">（尚無映像）\n</string>
-    <string name="cli_ps_up">Up (this session)</string>
-    <string name="cli_ps_exited">Exited</string>
     <string name="cli_ps_empty_all">（尚無容器，請用 docker run 建立）\n</string>
     <string name="cli_ps_empty_running">（沒有執行中的容器，加 -a 查看全部）\n</string>
     <string name="cli_run_usage">docker: 用法 docker run [--name NAME] [-v 主機:容器] [-p 連接埠] [-e K=V] [-w 目錄] IMAGE [指令…]\n</string>

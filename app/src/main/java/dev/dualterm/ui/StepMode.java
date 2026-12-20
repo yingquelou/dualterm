@@ -3,6 +3,7 @@ package dev.dualterm.ui;
 import dev.dualterm.R;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 /**
  * 自定义键步骤的模式：一个步骤 = 模式 + 原始值字符串，模式决定值怎么校验、
@@ -54,7 +55,7 @@ public enum StepMode {
     CTRL(R.string.step_mode_ctrl) {
         @Override
         public byte[] bytesOf(String value) {
-            char c = stripCaret(value).toUpperCase().charAt(0);
+            char c = stripCaret(value).toUpperCase(Locale.ROOT).charAt(0);
             if (c == '?') {
                 return new byte[]{0x7f};
             }
@@ -76,7 +77,7 @@ public enum StepMode {
 
         @Override
         public String normalize(String value) {
-            return stripCaret(value).toUpperCase();
+            return stripCaret(value).toUpperCase(Locale.ROOT);
         }
 
         @Override
@@ -86,7 +87,7 @@ public enum StepMode {
 
         @Override
         public String autoLabel(String value) {
-            return "^" + value.toUpperCase();
+            return "^" + value.toUpperCase(Locale.ROOT);
         }
 
         /**
@@ -149,7 +150,7 @@ public enum StepMode {
 
         @Override
         public String normalize(String value) {
-            String v = value.trim().toLowerCase();
+            String v = value.trim().toLowerCase(Locale.ROOT);
             return v.length() == 1 ? "0" + v : v;
         }
 

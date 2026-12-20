@@ -54,28 +54,20 @@ public final class TermSession {
     /** 调试用：把前 N 段 PTY 输出打到 logcat，便于无截图环境下远程验证。 */
     public static volatile int logChunkLimit = 3;
 
-    private Thread readerThread;
-
     public TermSession(LaunchSpec spec, int rows, int cols, int scrollback, Listener listener) {
         this.spec = spec;
         this.listener = listener;
         this.emulator = new TerminalEmulator(cols, rows, scrollback, 0xFFE6E6E6, 0xFF101014);
-        this.emulator.setReplySink(new TerminalEmulator.ReplySink() {
-            @Override
-            public void onReply(String reply) {
-                if (pendingReply.length() < 8192) {
-                    pendingReply.append(reply);
-                }
+        this.emulator.setReplySink(reply -> {
+            if (pendingReply.length() < 8192) {
+                pendingReply.append(reply);
             }
         });
         // OSC 52 剪贴板：Emulator → TermSession → Listener（Activity），与 reply 出站路径同构
-        this.emulator.setClipboardSink(new TerminalEmulator.ClipboardSink() {
-            @Override
-            public void onClipboardWrite(String text) {
-                TermSession.Listener l = TermSession.this.listener;
-                if (l != null) {
-                    l.onClipboardWrite(TermSession.this, text);
-                }
+        this.emulator.setClipboardSink(text -> {
+            TermSession.Listener l = TermSession.this.listener;
+            if (l != null) {
+                l.onClipboardWrite(TermSession.this, text);
             }
         });
     }
@@ -137,23 +129,15 @@ public final class TermSession {
         running = true;
 
         final int sessionPid = pid;
-        Thread waiter = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                int status = NativePty.waitPid(sessionPid);
-                running = false;
-                notifyExit(status);
-            }
+        Thread waiter = new Thread(() -> {
+            int status = NativePty.waitPid(sessionPid);
+            running = false;
+            notifyExit(status);
         }, "pty-wait");
         waiter.setDaemon(true);
         waiter.start();
 
-        readerThread = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                readLoop();
-            }
-        }, "pty-read");
+        Thread readerThread = new Thread(this::readLoop, "pty-read");
         readerThread.setDaemon(true);
         readerThread.start();
     }
@@ -274,21 +258,18 @@ public final class TermSession {
             return;
         }
         NativePty.sendSignal(-p, SIG_HUP);
-        Thread killer = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                for (int m : sessionMembers(p)) {
-                    NativePty.sendSignal(m, SIG_HUP);
-                }
-                try {
-                    Thread.sleep(150);
-                } catch (InterruptedException ignored) {
-                }
-                for (int m : sessionMembers(p)) {
-                    NativePty.sendSignal(m, SIG_KILL);
-                }
-                NativePty.sendSignal(-p, SIG_KILL);
+        Thread killer = new Thread(() -> {
+            for (int m : sessionMembers(p)) {
+                NativePty.sendSignal(m, SIG_HUP);
             }
+            try {
+                Thread.sleep(150);
+            } catch (InterruptedException ignored) {
+            }
+            for (int m : sessionMembers(p)) {
+                NativePty.sendSignal(m, SIG_KILL);
+            }
+            NativePty.sendSignal(-p, SIG_KILL);
         }, "pty-stop");
         killer.setDaemon(true);
         killer.start();

@@ -39,7 +39,6 @@ public class ConsoleActivity extends Activity {
     private ScrollView scroll;
     private EditText input;
     private Button runBtn;
-    private Button prevBtn;
     private View taskRow;
     private View taskSpinner;
     private TextView taskText;
@@ -47,12 +46,7 @@ public class ConsoleActivity extends Activity {
     private TextView taskRetry;
     private TextView taskClose;
     private long lastTaskNotified = -1;
-    private final ImageTasks.Observer taskObserver = new ImageTasks.Observer() {
-        @Override
-        public void onState(ImageTasks.State state) {
-            renderTask(state);
-        }
-    };
+    private final ImageTasks.Observer taskObserver = this::renderTask;
 
     private int historyCursor;
     private volatile boolean busy;
@@ -66,7 +60,7 @@ public class ConsoleActivity extends Activity {
         scroll = findViewById(R.id.scroll);
         input = findViewById(R.id.input);
         runBtn = findViewById(R.id.btn_run);
-        prevBtn = findViewById(R.id.btn_prev);
+        final Button prevBtn = findViewById(R.id.btn_prev);
         taskRow = findViewById(R.id.console_task_row);
         taskSpinner = findViewById(R.id.console_task_spinner);
         taskText = findViewById(R.id.console_task_text);
@@ -78,53 +72,29 @@ public class ConsoleActivity extends Activity {
         taskRetry.setOnClickListener(v -> tasks.retry());
         taskClose.setOnClickListener(v -> tasks.dismiss());
 
-        findViewById(R.id.btn_close).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                finish();
-            }
+        findViewById(R.id.btn_close).setOnClickListener(v -> finish());
+        findViewById(R.id.btn_clear).setOnClickListener(v -> {
+            log.setLength(0);
+            transcript.setText("");
         });
-        findViewById(R.id.btn_clear).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                log.setLength(0);
-                transcript.setText("");
-            }
-        });
-        runBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
+        runBtn.setOnClickListener(v -> run(input.getText().toString()));
+        prevBtn.setOnClickListener(v -> recallPrevious());
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_GO
+                    || actionId == EditorInfo.IME_ACTION_DONE
+                    || actionId == EditorInfo.IME_ACTION_SEND) {
                 run(input.getText().toString());
+                return true;
             }
-        });
-        prevBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                recallPrevious();
-            }
-        });
-        input.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-            @Override
-            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
-                if (actionId == EditorInfo.IME_ACTION_GO
-                        || actionId == EditorInfo.IME_ACTION_DONE
-                        || actionId == EditorInfo.IME_ACTION_SEND) {
-                    run(input.getText().toString());
-                    return true;
-                }
-                return false;
-            }
+            return false;
         });
         // 物理回车也执行（外接键盘 / 有些输入法不发 IME action）
-        input.setOnKeyListener(new View.OnKeyListener() {
-            @Override
-            public boolean onKey(View v, int keyCode, KeyEvent event) {
-                if (keyCode == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN) {
-                    run(input.getText().toString());
-                    return true;
-                }
-                return false;
+        input.setOnKeyListener((v, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN) {
+                run(input.getText().toString());
+                return true;
             }
+            return false;
         });
 
         append(getString(R.string.console_banner));
@@ -132,12 +102,7 @@ public class ConsoleActivity extends Activity {
         // 调试/自动化入口：am start ... --es cmd "ps -a" 直接执行一条命令
         final String auto = getIntent() == null ? null : getIntent().getStringExtra("cmd");
         if (auto != null && !auto.isEmpty()) {
-            ui.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    ConsoleActivity.this.run(auto);
-                }
-            }, 400);
+            ui.postDelayed(() -> ConsoleActivity.this.run(auto), 400);
         }
     }
 
@@ -216,38 +181,22 @@ public class ConsoleActivity extends Activity {
         setBusy(true);
 
         // 长任务（导入镜像 / 拉取镜像）会边做边回显进度
-        DockerCli.setProgressSink(new DockerCli.ProgressSink() {
-            @Override
-            public void line(final String message) {
-                ui.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        append(message + "\n");
-                    }
-                });
-            }
-        });
+        DockerCli.setProgressSink(message -> ui.post(() -> append(message + "\n")));
 
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                String out;
-                try {
-                    out = DockerCli.handle(getApplicationContext(), args);
-                } catch (Throwable t) {
-                    out = getString(R.string.console_error_prefix) + describe(t) + "\n";
-                } finally {
-                    DockerCli.setProgressSink(null);
-                }
-                final String text = out == null ? "" : out;
-                ui.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        append(text);
-                        setBusy(false);
-                    }
-                });
+        new Thread(() -> {
+            String out;
+            try {
+                out = DockerCli.handle(getApplicationContext(), args);
+            } catch (Throwable t) {
+                out = getString(R.string.console_error_prefix) + describe(t) + "\n";
+            } finally {
+                DockerCli.setProgressSink(null);
             }
+            final String text = out == null ? "" : out;
+            ui.post(() -> {
+                append(text);
+                setBusy(false);
+            });
         }, "console-cmd").start();
     }
 
@@ -266,12 +215,7 @@ public class ConsoleActivity extends Activity {
     private void append(String text) {
         log.append(text);
         transcript.setText(log);
-        scroll.post(new Runnable() {
-            @Override
-            public void run() {
-                scroll.fullScroll(View.FOCUS_DOWN);
-            }
-        });
+        scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
     }
 
     private void remember(String line) {

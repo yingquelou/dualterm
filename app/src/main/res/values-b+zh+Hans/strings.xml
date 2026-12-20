@@ -6,7 +6,6 @@
 <resources>
     <string name="app_name">双态终端</string>
     <string name="mode_local">本地</string>
-    <string name="mode_container">容器</string>
     <string name="menu">应用菜单</string>
     <string name="keyboard">⌨</string>
     <string name="copy_output">复制输出</string>
@@ -460,10 +459,6 @@
     <string name="mirror_saved">镜像源已保存：Hub %1$s / Alpine %2$s</string>
     <string name="mirror_official">官方直连</string>
     <string name="mirror_failed">保存失败：%1$s</string>
-    <string name="pull_in_progress">正在拉取 %1$s …</string>
-    <string name="pull_progress">拉取 %1$s …</string>
-    <string name="pull_done">已拉取 %1$s（点下面的镜像查看属性，或基于它新建容器）</string>
-    <string name="pull_failed">拉取失败</string>
     <string name="imp_no_picker">没有可用的文件选择器：%1$s</string>
     <string name="imp_reading">读取归档…</string>
     <string name="imp_read_failed">读取文件失败</string>
@@ -471,11 +466,6 @@
     <string name="imp_name_hint">留空则用归档里的名字，如 alpine:3.20</string>
     <string name="imp_title">导入镜像</string>
     <string name="imp_body">%1$s（%2$s）\n\n支持 docker export 的扁平 rootfs tar，也支持 docker save 的层叠 tar（含 .wh. 白化）。\n导入的镜像架构需与设备一致：%3$s</string>
-    <string name="imp_progress">导入镜像…</string>
-    <string name="imp_done_title">导入完成</string>
-    <string name="imp_done_body">已导入 %1$s\n格式：%2$s\n层数：%3$d\n\n下一步：镜像页里点它 → 「基于它新建容器」；或控制台里 docker run --name c1 %1$s</string>
-    <string name="imp_failed">导入失败</string>
-    <string name="about_ok_done">好的</string>
     <string name="ports_empty">端口为空</string>
     <string name="ports_tcp_only">只支持 tcp 端口（%1$s）</string>
     <string name="ports_no_ipv6">不支持 IPv6 写法（%1$s）</string>
@@ -558,8 +548,6 @@
     <string name="cli_info_bind">%1$d 个全局目录</string>
     <string name="cli_info_active_extra">"（当前容器 %1$s 另有 %2$d 个专属）"</string>
     <string name="cli_images_empty">（还没有镜像）\n</string>
-    <string name="cli_ps_up">Up (this session)</string>
-    <string name="cli_ps_exited">Exited</string>
     <string name="cli_ps_empty_all">（还没有容器，用 docker run 创建）\n</string>
     <string name="cli_ps_empty_running">（没有运行中的容器，加 -a 看全部）\n</string>
     <string name="cli_run_usage">docker: 用法 docker run [--name NAME] [-v 宿主:容器] [-p 端口] [-e K=V] [-w 目录] IMAGE [命令…]\n</string>

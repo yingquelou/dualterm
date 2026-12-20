@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace = 'dev.dualterm'
-    compileSdk 36
+    compileSdk = 36
     // 固定 NDK 版本：CI 与本地装同一套，避免"AGP 默认 NDK"随插件版本漂移。
     // r28 起默认按 16KB 页对齐链接（Android 15+ 的 16KB 页设备需要）。
     ndkVersion = '28.2.13676358'
@@ -76,7 +76,7 @@ android {
             // 颜色/字符串。代码里没有反射，唯一必须保留的是 JNI 入口（见
             // proguard-rules.pro）。
             minifyEnabled true
-            shrinkResources true
+            shrinkResources = true
             signingConfig = signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

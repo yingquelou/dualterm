@@ -206,17 +206,14 @@ public final class ContainerDetail {
         section(R.string.detail_section_writable);
 
         addEditable(R.string.detail_source_image, item.image, () ->
-                actions.reimage(item, new Runnable() {
-                    @Override
-                    public void run() {
-                        // rootfs 换了，登录 shell、镜像声明的启动命令都跟着变，
-                        // 就地刷新这一行等于留下一半旧事实
-                        Containers.Item fresh = Containers.find(activity, item.name);
-                        dismiss();
-                        if (fresh != null) {
-                            showContainer(activity, fresh, ContainerDetail.this.bg,
-                                    ContainerDetail.this.actions);
-                        }
+                actions.reimage(item, () -> {
+                    // rootfs 换了，登录 shell、镜像声明的启动命令都跟着变，
+                    // 就地刷新这一行等于留下一半旧事实
+                    Containers.Item fresh = Containers.find(activity, item.name);
+                    dismiss();
+                    if (fresh != null) {
+                        showContainer(activity, fresh, ContainerDetail.this.bg,
+                                ContainerDetail.this.actions);
                     }
                 }));
 
@@ -224,29 +221,21 @@ public final class ContainerDetail {
         // 值要能被「保存后回写」：用字段而不是局部变量，否则初始化式里的匿名类
         // 会引用到还没赋值的变量（Java 不允许）
         startRow = addEditable(R.string.detail_start_config, cfg.describe(activity.getResources()), () ->
-                StartConfigDialog.show(activity, item, new Runnable() {
-                    @Override
-                    public void run() {
-                        // 保存后就地刷新这一行：用户刚设的值马上可见（重启仍由菜单决定）
-                        startRow.setText(Containers.startConfig(activity, item.name)
-                                .describe(activity.getResources()));
-                        actions.markPending(dev.dualterm.util.PendingRestart.scopeOf(item.name),
-                                R.string.pending_start_config);
-                        // 绑定目录那一行的尾巴也写着「有改动待应用」，它同样是刚变的
-                        // 状态；不一起刷就会出现「上行说待应用、下行不说」的自相矛盾
-                        if (volumesRow != null) {
-                            volumesRow.setText(volumesText(item));
-                        }
+                StartConfigDialog.show(activity, item, () -> {
+                    // 保存后就地刷新这一行：用户刚设的值马上可见（重启仍由菜单决定）
+                    startRow.setText(Containers.startConfig(activity, item.name)
+                            .describe(activity.getResources()));
+                    actions.markPending(dev.dualterm.util.PendingRestart.scopeOf(item.name),
+                            R.string.pending_start_config);
+                    // 绑定目录那一行的尾巴也写着「有改动待应用」，它同样是刚变的
+                    // 状态；不一起刷就会出现「上行说待应用、下行不说」的自相矛盾
+                    if (volumesRow != null) {
+                        volumesRow.setText(volumesText(item));
                     }
                 }));
 
         volumesRow = addEditable(R.string.detail_volumes, volumesText(item), () ->
-                actions.volumes(item, new Runnable() {
-                    @Override
-                    public void run() {
-                        volumesRow.setText(volumesText(item));
-                    }
-                }));
+                actions.volumes(item, () -> volumesRow.setText(volumesText(item))));
 
         /* ---------- 动作 ---------- */
         if (item.isRunning()) {
@@ -288,7 +277,7 @@ public final class ContainerDetail {
                 ? getString(R.string.detail_used_by_none)
                 : getString(R.string.detail_used_by_count, users.size(),
                         String.join(getString(R.string.list_sep), users)));
-        add(R.string.detail_storage_path, image.rootfs.getParentFile().getAbsolutePath());
+        add(R.string.detail_storage_path, Containers.imageDir(activity, image.name).getAbsolutePath());
         add(R.string.detail_arch, archOf(image.rootfs));
 
         // 镜像的 ENTRYPOINT / CMD 是「这个镜像是干什么的」最直接的线索：
@@ -503,12 +492,7 @@ public final class ContainerDetail {
             more.setTextColor(0xFF7CE38B);
             more.setPadding(dp(8), 0, 0, 0);
             valueRow.addView(more);
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    onClick.run();
-                }
-            });
+            row.setOnClickListener(v -> onClick.run());
             A11y.asButton(row, activity.getString(R.string.detail_editable_a11y,
                     activity.getString(labelRes)));
         }

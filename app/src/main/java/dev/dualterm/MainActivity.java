@@ -1,5 +1,6 @@
 package dev.dualterm;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
@@ -26,9 +27,6 @@ import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
-
-import java.util.HashMap;
-import java.util.Map;
 
 import dev.dualterm.container.ContainerRuntime;
 import dev.dualterm.container.Containers;
@@ -78,14 +76,11 @@ public class MainActivity extends Activity
      */
     private final java.util.concurrent.ExecutorService background =
             java.util.concurrent.Executors.newSingleThreadExecutor(
-                    new java.util.concurrent.ThreadFactory() {
-                        @Override
-                        public Thread newThread(Runnable r) {
-                            Thread t = new Thread(r, "dualterm-bg");
-                            t.setDaemon(true);
-                            return t;
-                        }
-                    });
+                r -> {
+                    Thread t = new Thread(r, "dualterm-bg");
+                    t.setDaemon(true);
+                    return t;
+                });
 
     /**
      * 长 IO 任务（镜像拉取 / tar 导入）专用执行器：不占 background 队列，
@@ -94,14 +89,11 @@ public class MainActivity extends Activity
      */
     private final java.util.concurrent.ExecutorService ioLong =
             java.util.concurrent.Executors.newSingleThreadExecutor(
-                    new java.util.concurrent.ThreadFactory() {
-                        @Override
-                        public Thread newThread(Runnable r) {
-                            Thread t = new Thread(r, "dualterm-io");
-                            t.setDaemon(true);
-                            return t;
-                        }
-                    });
+                r -> {
+                    Thread t = new Thread(r, "dualterm-io");
+                    t.setDaemon(true);
+                    return t;
+                });
 
     /** 容器启动任务的代次号：每次 startContainer 递增，旧任务的 UI 回调直接丢弃。 */
     private final java.util.concurrent.atomic.AtomicInteger startGen =
@@ -115,8 +107,6 @@ public class MainActivity extends Activity
     private TextView statusPending;
     private TextView statusNote;
     private TextView btnMode;
-    /** 菜单入口。占位只用到点击/尺寸，具体是 ImageButton（自绘三点）还是别的无所谓。 */
-    private View btnMenu;
     private View keyBar;
     private LinearLayout keyRow;
     private View overlay;
@@ -133,12 +123,7 @@ public class MainActivity extends Activity
     private TextView imageTaskClose;
     /** 已经弹过终态提示的任务 id，避免 Activity 重建后重复 toast。 */
     private long lastImageTaskNotified = -1;
-    private final ImageTasks.Observer imageTaskObserver = new ImageTasks.Observer() {
-        @Override
-        public void onState(ImageTasks.State state) {
-            renderImageTask(state);
-        }
-    };
+    private final ImageTasks.Observer imageTaskObserver = this::renderImageTask;
 
     /** 顶部键条（dev.dualterm.ui.KeyBar）：键位与样式已从本类拆出。 */
     private KeyBar keyBarUi;
@@ -256,7 +241,8 @@ public class MainActivity extends Activity
         btnMode.setSingleLine(true);
         btnMode.setEllipsize(android.text.TextUtils.TruncateAt.END);
         btnMode.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.46f));
-        btnMenu = findViewById(R.id.btn_menu);
+        // 菜单入口。占位只用到点击/尺寸，具体是 ImageButton（自绘三点）还是别的无所谓。
+        final View btnMenu = findViewById(R.id.btn_menu);
         keyBar = findViewById(R.id.key_bar);
         keyRow = findViewById(R.id.key_row);
         exitBar = findViewById(R.id.exit_bar);
@@ -286,19 +272,11 @@ public class MainActivity extends Activity
         // 现在的入口都是可见控件：顶栏 ⋮（非全屏）/ 长按键行的 ⌨（全屏下也在）。
         // TerminalView 里保留 longPress 钩子，留给将来的选区实现。
         // 会话已退出还继续敲键盘：给一次提示，别让用户对着死 PTY 敲半天
-        terminal.setDeadInputListener(new TerminalView.DeadInputListener() {
-            @Override
-            public void onInputWhileDead() {
-                toast(getString(R.string.sess_dead_hint));
-            }
-        });
+        terminal.setDeadInputListener(() -> toast(getString(R.string.sess_dead_hint)));
         // 捏合改字号后落盘，下次进来还是这个大小
-        terminal.setFontSizeListener(new TerminalView.FontSizeListener() {
-            @Override
-            public void onFontSizeChanged(int sp) {
-                prefs.edit().putInt("font_size", sp).apply();
-                updateStatus(null);
-            }
+        terminal.setFontSizeListener(sp -> {
+            prefs.edit().putInt("font_size", sp).apply();
+            updateStatus(null);
         });
         terminal.setFontRange(fontMinSp(), fontMaxSp());
         terminal.setTextSizeSp(prefs.getInt("font_size", 13));
@@ -313,12 +291,7 @@ public class MainActivity extends Activity
         buildKeyBar();
         buildSoftKeyboard();
         containerDialogs = new ContainerDialogs(this);
-        menuSheet = new MenuSheet(this, new MenuSheet.Host() {
-            @Override
-            public void onMenuAction(int id) {
-                onMenuClick(id);
-            }
-        });
+        menuSheet = new MenuSheet(this, this::onMenuClick);
         installInputDeviceWatcher();
         installImeWatcher();
         installBackHandler();
@@ -337,46 +310,23 @@ public class MainActivity extends Activity
 
         // 模式 chip：点一下选「本地 / 容器 / 容器与镜像」。以前是两个常驻按钮，
         // 占了顶栏一半宽度，而切换模式其实一天也用不了几次——低频操作不该常驻。
-        btnMode.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showModePicker();
-            }
-        });
+        btnMode.setOnClickListener(v -> showModePicker());
         // 会话结束条：进程没了，键条留着也没用，把这块位置换成「重启 / 复制输出」
-        findViewById(R.id.btn_restart).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                restartLastKind();
-            }
-        });
-        findViewById(R.id.btn_copy_out).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                copyAll();
-            }
-        });
+        findViewById(R.id.btn_restart).setOnClickListener(v -> restartLastKind());
+        findViewById(R.id.btn_copy_out).setOnClickListener(v -> copyAll());
         // 点终端 = 打字：系统键盘开着就收起，收着就唤起
-        terminal.setTapListener(new TerminalView.TapListener() {
-            @Override
-            public void onTap() {
-                // 用 imeVisible（全局布局监听的真源）判断，而不是 IMM.isActive——
-                // 后者只表示有输入法连上，键盘收起后仍可能为 true
-                if (imeVisible) {
-                    terminal.hideKeyboard();
-                    return;
-                }
-                // 这轮 IME 是用户自己要打字的，弹起时别把辅助键盘顺手关掉
-                imeFromTerminal = true;
-                terminal.showKeyboard();
+        terminal.setTapListener(() -> {
+            // 用 imeVisible（全局布局监听的真源）判断，而不是 IMM.isActive——
+            // 后者只表示有输入法连上，键盘收起后仍可能为 true
+            if (imeVisible) {
+                terminal.hideKeyboard();
+                return;
             }
+            // 这轮 IME 是用户自己要打字的，弹起时别把辅助键盘顺手关掉
+            imeFromTerminal = true;
+            terminal.showKeyboard();
         });
-        btnMenu.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showMenu(v);
-            }
-        });
+        btnMenu.setOnClickListener(this::showMenu);
 
         String saved = prefs.getString("mode", MODE_LOCAL);        // 调试入口：am start ... --es mode container --es cmd "cat /etc/os-release"
         Intent it = getIntent();
@@ -401,7 +351,7 @@ public class MainActivity extends Activity
         maybeOpenConsole(it);
         // 诊断用：--ei chunklog N 让会话把前 N 个输出块打进日志（默认 3），
         // 用来抓 vim 滚屏等场景下程序到底发了什么转义序列
-        int chunkLog = it.getIntExtra("chunklog", -1);
+        int chunkLog = it == null ? -1 : it.getIntExtra("chunklog", -1);
         if (chunkLog >= 0) {
             dev.dualterm.term.TermSession.logChunkLimit = chunkLog;
         }
@@ -409,12 +359,7 @@ public class MainActivity extends Activity
         logWindowFlags();
         // 冷启动窗口不在触摸模式，焦点会落到第一个可聚焦控件（模式 chip）上：
         // 物理键盘按 Enter 就成了「打开模式菜单」。终端才是这台设备的主输入面。
-        terminal.post(new Runnable() {
-            @Override
-            public void run() {
-                terminal.requestFocus();
-            }
-        });
+        terminal.post(() -> terminal.requestFocus());
         uiReady = true;
     }
 
@@ -440,12 +385,7 @@ public class MainActivity extends Activity
         if (spec == null) {
             return;
         }
-        terminal.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                injectKey(spec);
-            }
-        }, 5000);
+        terminal.postDelayed(() -> injectKey(spec), 5000);
     }
 
     private void injectKey(String spec) {
@@ -613,18 +553,8 @@ public class MainActivity extends Activity
                 .setTitle(R.string.image_source_title)
                 .setMessage(R.string.image_source_body)
                 .setNegativeButton(R.string.button_cancel, null)
-                .setNeutralButton(R.string.image_source_import, new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                        containerDialogs.pickArchiveForImport();
-                    }
-                })
-                .setPositiveButton(R.string.image_source_pull, new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                        containerDialogs.showPullDialog();
-                    }
-                })
+                .setNeutralButton(R.string.image_source_import, (dialog, which) -> containerDialogs.pickArchiveForImport())
+                .setPositiveButton(R.string.image_source_pull, (dialog, which) -> containerDialogs.showPullDialog())
                 .show();
         // 界面别空着：没有贴着的会话（比如冷启动直奔容器模式）就先起本地 shell
         if (terminal.getSession() == null) {
@@ -695,57 +625,38 @@ public class MainActivity extends Activity
         // 启动完成后把界面拉回已经被放弃的容器
         final int gen = startGen.incrementAndGet();
 
-        background.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    ContainerRuntime runtime = ContainerRuntime.create(appContext, preferred);
-                    runtime.prepare(new ContainerRuntime.Progress() {
-                        @Override
-                        public void onProgress(final String message) {
-                            postUi(new Runnable() {
-                                @Override
-                                public void run() {
-                                    overlayText.setText(message);
-                                }
-                            });
+        background.execute(() -> {
+            try {
+                ContainerRuntime runtime = ContainerRuntime.create(appContext, preferred);
+                runtime.prepare((ContainerRuntime.Progress) message -> postUi(() -> overlayText.setText(message)));
+                final LaunchSpec spec = runtime.launchSpec(containerName);
+                postUiGen(gen, () -> {
+                    hideOverlay();
+                    fallbackTried = false;
+                    Containers.setActive(MainActivity.this, containerName);
+                    startSession(MODE_CONTAINER, containerName, spec, startedAt);
+                    Containers.setRunning(containerName, true);
+                    containerDialogs.reloadContainerSheet();
+                    updateStatus(null);
+                });
+            } catch (final Throwable t) {
+                postUiGen(gen, () -> {
+                    hideOverlay();
+                    // 活动容器坏掉（架构不符、rootfs 残缺）时别把人锁死在里面：
+                    // 先自动落到另一个能用的容器，全都不行才报错。
+                    if (!fallbackTried) {
+                        String alt = Containers.firstUsable(MainActivity.this, containerName);
+                        if (alt != null) {
+                            fallbackTried = true;
+                            Containers.setActive(MainActivity.this, alt);
+                            toast(getString(R.string.start_container_fallback,
+                                    containerName, alt));
+                            startContainer(alt);
+                            return;
                         }
-                    });
-                    final LaunchSpec spec = runtime.launchSpec(containerName);
-                    postUiGen(gen, new Runnable() {
-                        @Override
-                        public void run() {
-                            hideOverlay();
-                            fallbackTried = false;
-                            Containers.setActive(MainActivity.this, containerName);
-                            startSession(MODE_CONTAINER, containerName, spec, startedAt);
-                            Containers.setRunning(containerName, true);
-                            containerDialogs.reloadContainerSheet();
-                            updateStatus(null);
-                        }
-                    });
-                } catch (final Throwable t) {
-                    postUiGen(gen, new Runnable() {
-                        @Override
-                        public void run() {
-                            hideOverlay();
-                            // 活动容器坏掉（架构不符、rootfs 残缺）时别把人锁死在里面：
-                            // 先自动落到另一个能用的容器，全都不行才报错。
-                            if (!fallbackTried) {
-                                String alt = Containers.firstUsable(MainActivity.this, containerName);
-                                if (alt != null) {
-                                    fallbackTried = true;
-                                    Containers.setActive(MainActivity.this, alt);
-                                    toast(getString(R.string.start_container_fallback,
-                                            containerName, alt));
-                                    startContainer(alt);
-                                    return;
-                                }
-                            }
-                            showError(getString(R.string.start_container_failed), describe(t));
-                        }
-                    });
-                }
+                    }
+                    showError(getString(R.string.start_container_failed), describe(t));
+                });
             }
         });
     }
@@ -1032,12 +943,7 @@ public class MainActivity extends Activity
             final TermSession target = session;
             final String text = cmd;
             // 等提示符刷出来再敲命令
-            terminal.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    target.write(text + "\n");
-                }
-            }, 600);
+            terminal.postDelayed(() -> target.write(text + "\n"), 600);
         }
     }
 
@@ -1051,45 +957,39 @@ public class MainActivity extends Activity
         if (text == null || text.isEmpty() || !prefs.getBoolean("osc52", false)) {
             return;
         }
-        postUi(new Runnable() {
-            @Override
-            public void run() {
-                if (isFinishing() || isDestroyed() || !hasWindowFocus()) {
-                    return;
-                }
-                copyToClipboard(text, R.string.clip_written);
+        postUi(() -> {
+            if (isFinishing() || isDestroyed() || !hasWindowFocus()) {
+                return;
             }
+            copyToClipboard(text, R.string.clip_written);
         });
     }
 
     @Override
     public void onExit(final TermSession session, final int code) {
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                String id = tabIdOf(session);
-                Tab tab = tabs.remove(id);
-                if (tab != null && MODE_CONTAINER.equals(tab.mode)) {
-                    // 用 tab 自带的容器名清 running 标记，避免与 setActive 的竞态误清新容器；
-                    // 同容器若还有别的活 tab，标记要留着
-                    syncContainerRunning(tab.container);
-                }
-                if (tab != null && id.equals(activeTabId)) {
-                    activeTabId = null;
-                    lastRestartMode = tab.mode;
-                    lastRestartContainer = tab.container;
-                }
-                boolean pendingChanged = resettlePending();
-                if (terminal.getSession() == session) {
-                    lastExitCode = code;
-                    showExitBar(code);
-                    updateStatus(describeExit(code));
-                } else if (pendingChanged) {
-                    // 退掉的不是贴屏会话：行列数不用动，但「待应用 N」可能刚变过
-                    updateStatus(null);
-                }
-                updateKeepAlive();
+        runOnUiThread(() -> {
+            String id = tabIdOf(session);
+            Tab tab = tabs.remove(id);
+            if (tab != null && MODE_CONTAINER.equals(tab.mode)) {
+                // 用 tab 自带的容器名清 running 标记，避免与 setActive 的竞态误清新容器；
+                // 同容器若还有别的活 tab，标记要留着
+                syncContainerRunning(tab.container);
             }
+            if (tab != null && id.equals(activeTabId)) {
+                activeTabId = null;
+                lastRestartMode = tab.mode;
+                lastRestartContainer = tab.container;
+            }
+            boolean pendingChanged = resettlePending();
+            if (terminal.getSession() == session) {
+                lastExitCode = code;
+                showExitBar(code);
+                updateStatus(describeExit(code));
+            } else if (pendingChanged) {
+                // 退掉的不是贴屏会话：行列数不用动，但「待应用 N」可能刚变过
+                updateStatus(null);
+            }
+            updateKeepAlive();
         });
     }
 
@@ -1380,7 +1280,7 @@ public class MainActivity extends Activity
                 updateStatus(null);
             }
         });
-        softKbd.build((ViewGroup) findViewById(R.id.kbd),
+        softKbd.build(findViewById(R.id.kbd),
                 getResources().getConfiguration().orientation
                         == android.content.res.Configuration.ORIENTATION_LANDSCAPE);
     }
@@ -1626,7 +1526,7 @@ public class MainActivity extends Activity
      */
     private void showWrapColsDialog() {
         final int screenCols = terminal.getGridCols();
-        final int sp = Math.round(terminal.getTextSizeSp());
+        final int sp = terminal.getTextSizeSp();
         final int minCols = Math.max(20, screenCols);
         final int stored = prefs.getInt("wrap_cols", 0);
         // 上次用过的固定列宽：切走再切回来不用重新调
@@ -1695,20 +1595,10 @@ public class MainActivity extends Activity
         colsRow.addView(unit);
         box.addView(colsRow);
 
-        minus.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                colsInput.setText(String.valueOf(
-                        clampCols(readCols(colsInput, minCols) - 10, minCols)));
-            }
-        });
-        plus.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                colsInput.setText(String.valueOf(
-                        clampCols(readCols(colsInput, minCols) + 10, minCols)));
-            }
-        });
+        minus.setOnClickListener(v -> colsInput.setText(String.valueOf(
+                clampCols(readCols(colsInput, minCols) - 10, minCols))));
+        plus.setOnClickListener(v -> colsInput.setText(String.valueOf(
+                clampCols(readCols(colsInput, minCols) + 10, minCols))));
 
         final TextView hint = new TextView(this);
         hint.setTextSize(12);
@@ -1716,21 +1606,18 @@ public class MainActivity extends Activity
         hint.setPadding(0, dp(10), 0, 0);
         box.addView(hint);
 
-        group.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(RadioGroup g, int checkedId) {
-                boolean fixed = checkedId == rbFixed.getId();
-                colsRow.setAlpha(fixed ? 1f : 0.4f);
-                colsInput.setEnabled(fixed);
-                minus.setEnabled(fixed);
-                plus.setEnabled(fixed);
-                if (checkedId == rbScreen.getId()) {
-                    hint.setText(getString(R.string.wrap_hint_screen, screenCols));
-                } else if (checkedId == rbNoWrap.getId()) {
-                    hint.setText(R.string.wrap_hint_nowrap);
-                } else {
-                    hint.setText(getString(R.string.wrap_hint_fixed, screenCols));
-                }
+        group.setOnCheckedChangeListener((g, checkedId) -> {
+            boolean fixed = checkedId == rbFixed.getId();
+            colsRow.setAlpha(fixed ? 1f : 0.4f);
+            colsInput.setEnabled(fixed);
+            minus.setEnabled(fixed);
+            plus.setEnabled(fixed);
+            if (checkedId == rbScreen.getId()) {
+                hint.setText(getString(R.string.wrap_hint_screen, screenCols));
+            } else if (checkedId == rbNoWrap.getId()) {
+                hint.setText(R.string.wrap_hint_nowrap);
+            } else {
+                hint.setText(getString(R.string.wrap_hint_fixed, screenCols));
             }
         });
         group.check(curMode == MODE_NO_WRAP ? rbNoWrap.getId()
@@ -1747,28 +1634,25 @@ public class MainActivity extends Activity
                 .setTitle(R.string.wrap_title)
                 .setView(box)
                 .setNegativeButton(R.string.button_cancel, null)
-                .setPositiveButton(R.string.button_ok, new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface d, int which) {
-                        int value;
-                        if (group.getCheckedRadioButtonId() == rbNoWrap.getId()) {
-                            value = TerminalView.WRAP_NO_WRAP;
-                        } else if (group.getCheckedRadioButtonId() == rbFixed.getId()) {
-                            value = clampCols(readCols(colsInput, minCols), minCols);
-                            prefs.edit().putInt("wrap_cols_fixed", value).apply();
-                            // 等于屏幕列数与「跟随屏幕」行为等价，但转屏/改字号时两者
-                            // 会分家（固定值不动，屏幕列数变了 → 突然能横拖）。存成 0
-                            // 让菜单只显示一个真值，也避免留下「42 列」这种假固定档。
-                            if (value <= screenCols) {
-                                value = 0;
-                            }
-                        } else {
+                .setPositiveButton(R.string.button_ok, (d, which) -> {
+                    int value;
+                    if (group.getCheckedRadioButtonId() == rbNoWrap.getId()) {
+                        value = TerminalView.WRAP_NO_WRAP;
+                    } else if (group.getCheckedRadioButtonId() == rbFixed.getId()) {
+                        value = clampCols(readCols(colsInput, minCols), minCols);
+                        prefs.edit().putInt("wrap_cols_fixed", value).apply();
+                        // 等于屏幕列数与「跟随屏幕」行为等价，但转屏/改字号时两者
+                        // 会分家（固定值不动，屏幕列数变了 → 突然能横拖）。存成 0
+                        // 让菜单只显示一个真值，也避免留下「42 列」这种假固定档。
+                        if (value <= screenCols) {
                             value = 0;
                         }
-                        prefs.edit().putInt("wrap_cols", value).apply();
-                        terminal.setWrapColumns(value);
-                        toast(getString(R.string.wrap_toast, wrapColsLabel()));
+                    } else {
+                        value = 0;
                     }
+                    prefs.edit().putInt("wrap_cols", value).apply();
+                    terminal.setWrapColumns(value);
+                    toast(getString(R.string.wrap_toast, wrapColsLabel()));
                 })
                 .show();
         // 别一开窗就弹数字键盘：只在用户点输入框时才弹
@@ -1817,14 +1701,11 @@ public class MainActivity extends Activity
         // 详细代价与判定条件在 usage.md / limitations.md。
         new AlertDialog.Builder(this)
                 .setTitle(R.string.ime_dlg_title)
-                .setSingleChoiceItems(labels, cur, new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                        prefs.edit().putInt("hw_ime", which).apply();
-                        terminal.setImeTakeoverMode(which);
-                        dialog.dismiss();
-                        toast(getString(R.string.ime_toast_prefix, takeoverLabel()));
-                    }
+                .setSingleChoiceItems(labels, cur, (dialog, which) -> {
+                    prefs.edit().putInt("hw_ime", which).apply();
+                    terminal.setImeTakeoverMode(which);
+                    dialog.dismiss();
+                    toast(getString(R.string.ime_toast_prefix, takeoverLabel()));
                 })
                 .setNegativeButton(R.string.button_cancel, null)
                 .show();
@@ -2015,19 +1896,13 @@ public class MainActivity extends Activity
         row.addView(plus,
                 new LinearLayout.LayoutParams(dp(60), ViewGroup.LayoutParams.MATCH_PARENT));
 
-        minus.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                changeFontSize(-1);
-                syncFontStepRow(minus, value, plus);
-            }
+        minus.setOnClickListener(v -> {
+            changeFontSize(-1);
+            syncFontStepRow(minus, value, plus);
         });
-        plus.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                changeFontSize(1);
-                syncFontStepRow(minus, value, plus);
-            }
+        plus.setOnClickListener(v -> {
+            changeFontSize(1);
+            syncFontStepRow(minus, value, plus);
         });
         syncFontStepRow(minus, value, plus);
         return row;
@@ -2048,7 +1923,7 @@ public class MainActivity extends Activity
 
     /** 步进行的显示：当前字号 + 到边界时把对应一侧变灰锁住（免得点了没反应像卡住）。 */
     private void syncFontStepRow(TextView minus, TextView value, TextView plus) {
-        int sp = Math.round(terminal.getTextSizeSp());
+        int sp = terminal.getTextSizeSp();
         value.setText(getString(R.string.font_size_label, sp));
         boolean atMin = sp <= fontMinSp();
         boolean atMax = sp >= fontMaxSp();
@@ -2217,21 +2092,18 @@ public class MainActivity extends Activity
                 .setNegativeButton(R.string.button_cancel, null)
                 .setPositiveButton(R.string.button_ok, null)
                 .show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                int value = parseDialogInt(input.getText().toString(), 0);
-                if (value < 0 || value > 20) {
-                    toast(getString(R.string.rows_err_session));
-                    return;
-                }
-                prefs.edit().putInt("session_rows_max", value).apply();
-                dialog.dismiss();
-                // SessionPicker 每次打开都重建面板，下次点 chip 即生效，不用刷新
-                toast(value <= 0
-                        ? getString(R.string.rows_toast_unlimited)
-                        : getString(R.string.rows_toast_max, value));
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            int value = parseDialogInt(input.getText().toString(), 0);
+            if (value < 0 || value > 20) {
+                toast(getString(R.string.rows_err_session));
+                return;
             }
+            prefs.edit().putInt("session_rows_max", value).apply();
+            dialog.dismiss();
+            // SessionPicker 每次打开都重建面板，下次点 chip 即生效，不用刷新
+            toast(value <= 0
+                    ? getString(R.string.rows_toast_unlimited)
+                    : getString(R.string.rows_toast_max, value));
         });
     }
 
@@ -2264,23 +2136,20 @@ public class MainActivity extends Activity
                 .setNegativeButton(R.string.button_cancel, null)
                 .setPositiveButton(R.string.button_ok, null)
                 .show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                int value = parseDialogInt(input.getText().toString(), 0);
-                if (value < 0 || value > 10) {
-                    toast(getString(R.string.kbd_rows_err));
-                    return;
-                }
-                prefs.edit().putInt("soft_kbd_max_rows", value).apply();
-                if (softKbd != null) {
-                    softKbd.refresh();
-                }
-                dialog.dismiss();
-                toast(value <= 0
-                        ? getString(R.string.kbd_rows_toast_unlimited)
-                        : getString(R.string.kbd_rows_toast_max, value));
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            int value = parseDialogInt(input.getText().toString(), 0);
+            if (value < 0 || value > 10) {
+                toast(getString(R.string.kbd_rows_err));
+                return;
             }
+            prefs.edit().putInt("soft_kbd_max_rows", value).apply();
+            if (softKbd != null) {
+                softKbd.refresh();
+            }
+            dialog.dismiss();
+            toast(value <= 0
+                    ? getString(R.string.kbd_rows_toast_unlimited)
+                    : getString(R.string.kbd_rows_toast_max, value));
         });
     }
 
@@ -2341,29 +2210,26 @@ public class MainActivity extends Activity
                 .setNegativeButton(R.string.button_cancel, null)
                 .setPositiveButton(R.string.button_ok, null)
                 .show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                int min = parseDialogInt(minInput.getText().toString(), -1);
-                int max = parseDialogInt(maxInput.getText().toString(), -1);
-                if (min < 2 || min > 36) {
-                    toast(getString(R.string.font_err_min));
-                    return;
-                }
-                if (max < 4 || max > 72) {
-                    toast(getString(R.string.font_err_max));
-                    return;
-                }
-                if (min >= max) {
-                    toast(getString(R.string.font_err_order, max, min));
-                    return;
-                }
-                prefs.edit().putInt("font_min", min).putInt("font_max", max).apply();
-                terminal.setFontRange(min, max);
-                updateStatus(null);
-                dialog.dismiss();
-                toast(getString(R.string.font_range_toast, min, max));
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            int min = parseDialogInt(minInput.getText().toString(), -1);
+            int max = parseDialogInt(maxInput.getText().toString(), -1);
+            if (min < 2 || min > 36) {
+                toast(getString(R.string.font_err_min));
+                return;
             }
+            if (max < 4 || max > 72) {
+                toast(getString(R.string.font_err_max));
+                return;
+            }
+            if (min >= max) {
+                toast(getString(R.string.font_err_order, max, min));
+                return;
+            }
+            prefs.edit().putInt("font_min", min).putInt("font_max", max).apply();
+            terminal.setFontRange(min, max);
+            updateStatus(null);
+            dialog.dismiss();
+            toast(getString(R.string.font_range_toast, min, max));
         });
     }
 
@@ -2429,33 +2295,30 @@ public class MainActivity extends Activity
                 .setNegativeButton(R.string.button_cancel, null)
                 .setPositiveButton(R.string.button_ok, null)
                 .show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                int stem = parseDialogInt(stemInput.getText().toString(), -1);
-                int radius = parseDialogInt(radiusInput.getText().toString(), -1);
-                int touch = parseDialogInt(touchInput.getText().toString(), -1);
-                if (stem < 4 || stem > 40) {
-                    toast(getString(R.string.handle_err_stem));
-                    return;
-                }
-                if (radius < 3 || radius > 24) {
-                    toast(getString(R.string.handle_err_radius));
-                    return;
-                }
-                if (touch < 16 || touch > 48) {
-                    toast(getString(R.string.handle_err_touch));
-                    return;
-                }
-                prefs.edit()
-                        .putInt("handle_stem_dp", stem)
-                        .putInt("handle_radius_dp", radius)
-                        .putInt("handle_touch_dp", touch)
-                        .apply();
-                terminal.setHandleMetrics(stem, radius, touch);
-                dialog.dismiss();
-                toast(getString(R.string.handle_toast, stem, radius, touch));
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            int stem = parseDialogInt(stemInput.getText().toString(), -1);
+            int radius = parseDialogInt(radiusInput.getText().toString(), -1);
+            int touch = parseDialogInt(touchInput.getText().toString(), -1);
+            if (stem < 4 || stem > 40) {
+                toast(getString(R.string.handle_err_stem));
+                return;
             }
+            if (radius < 3 || radius > 24) {
+                toast(getString(R.string.handle_err_radius));
+                return;
+            }
+            if (touch < 16 || touch > 48) {
+                toast(getString(R.string.handle_err_touch));
+                return;
+            }
+            prefs.edit()
+                    .putInt("handle_stem_dp", stem)
+                    .putInt("handle_radius_dp", radius)
+                    .putInt("handle_touch_dp", touch)
+                    .apply();
+            terminal.setHandleMetrics(stem, radius, touch);
+            dialog.dismiss();
+            toast(getString(R.string.handle_toast, stem, radius, touch));
         });
     }
 
@@ -2465,12 +2328,7 @@ public class MainActivity extends Activity
                 .setTitle(R.string.quit_title)
                 .setMessage(R.string.quit_msg)
                 .setNegativeButton(R.string.button_cancel, null)
-                .setPositiveButton(R.string.quit_confirm, new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                        finish();
-                    }
-                })
+                .setPositiveButton(R.string.quit_confirm, (dialog, which) -> finish())
                 .show();
     }
 
@@ -3057,12 +2915,29 @@ public class MainActivity extends Activity
     }
 
     /**
-     * 待应用标签从资源名还原成当前语言的文字。旧版本存过原文（升级前的记录），
-     * 名字查不到就原样显示——宁可显示旧语言的半句，也不能让条目空掉。
+     * 待应用标签从资源名还原成当前语言的文字。只可能是 markPending 传进来的这
+     * 几个标签；查不到（旧版本存过的原文，或更新版本写入的新标签）就原样显示——
+     * 宁可显示旧语言的半句，也不能让条目空掉。用固定映射代替 getIdentifier：
+     * 无反射、保留 R8 资源收缩，新标签漏了这里会退化成显示键名，测试能看出来。
      */
     private String pendingLabelText(String key) {
-        int id = getResources().getIdentifier(key, "string", getPackageName());
-        return id == 0 ? key : getString(id);
+        if (key == null) {
+            return "";
+        }
+        switch (key) {
+            case "pending_start_config":
+                return getString(R.string.pending_start_config);
+            case "pending_root":
+                return getString(R.string.pending_root);
+            case "pending_runtime":
+                return getString(R.string.pending_runtime);
+            case "pending_volumes":
+                return getString(R.string.pending_volumes);
+            case "pending_volumes_all":
+                return getString(R.string.pending_volumes_all);
+            default:
+                return key;
+        }
     }
 
     private void applyPendingChanges() {
@@ -3081,42 +2956,36 @@ public class MainActivity extends Activity
                 .setTitle(getString(R.string.pending_title, entries.size()))
                 .setMessage(sb.toString())
                 .setNegativeButton(R.string.pending_later, null)
-                .setNeutralButton(R.string.pending_rebooted, new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                        PendingRestart.clear(MainActivity.this);
-                        updateStatus(null);
-                        toast(getString(R.string.pending_cleared));
-                    }
+                .setNeutralButton(R.string.pending_rebooted, (dialog, which) -> {
+                    PendingRestart.clear(MainActivity.this);
+                    updateStatus(null);
+                    toast(getString(R.string.pending_cleared));
                 })
-                .setPositiveButton(R.string.pending_apply, new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                        // 只应用「当前模式能应用」的那些：别的容器的会话不在眼前，
-                        // 重启它等于暗杀用户可能在用的 tab。那些留作待应用，切过去再应用。
-                        boolean inContainer = MODE_CONTAINER.equals(mode);
-                        String active = inContainer ? Containers.activeName(MainActivity.this) : null;
-                        int applicable = 0;
-                        for (PendingRestart.Entry e : entries) {
-                            if (PendingRestart.appliesNow(e, inContainer, active)) {
-                                applicable++;
-                            }
+                .setPositiveButton(R.string.pending_apply, (dialog, which) -> {
+                    // 只应用「当前模式能应用」的那些：别的容器的会话不在眼前，
+                    // 重启它等于暗杀用户可能在用的 tab。那些留作待应用，切过去再应用。
+                    boolean inContainer = MODE_CONTAINER.equals(mode);
+                    String active = inContainer ? Containers.activeName(MainActivity.this) : null;
+                    int applicable = 0;
+                    for (PendingRestart.Entry e : entries) {
+                        if (PendingRestart.appliesNow(e, inContainer, active)) {
+                            applicable++;
                         }
-                        if (applicable > 0) {
-                            if (inContainer) {
-                                switchMode(MODE_CONTAINER, active, true);
-                            } else {
-                                restartLastKind();
-                            }
+                    }
+                    if (applicable > 0) {
+                        if (inContainer) {
+                            switchMode(MODE_CONTAINER, active, true);
+                        } else {
+                            restartLastKind();
                         }
-                        // 「应用」删哪些条目不再由这里拍板：重启只是让当前会话变成新会话，
-                        // 到底还有没有旧配置在跑，要和重启后的活会话集合一起算（全局条目
-                        // 在别的容器还跑着旧配置时必须留着，删了就等于谎报已生效）。
-                        resettlePending();
-                        updateStatus(null);
-                        if (applicable == 0) {
-                            toast(getString(R.string.pending_other_scope));
-                        }
+                    }
+                    // 「应用」删哪些条目不再由这里拍板：重启只是让当前会话变成新会话，
+                    // 到底还有没有旧配置在跑，要和重启后的活会话集合一起算（全局条目
+                    // 在别的容器还跑着旧配置时必须留着，删了就等于谎报已生效）。
+                    resettlePending();
+                    updateStatus(null);
+                    if (applicable == 0) {
+                        toast(getString(R.string.pending_other_scope));
                     }
                 })
                 .show();
@@ -3133,36 +3002,24 @@ public class MainActivity extends Activity
                 .setTitle(getString(R.string.rebuild_title, name))
                 .setMessage(R.string.rebuild_msg)
                 .setNegativeButton(R.string.button_cancel, null)
-                .setPositiveButton(R.string.rebuild_confirm, new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                        // 只重建这一个容器的 tab；别的容器会话继续跑
-                        dropTabs(MODE_CONTAINER, name);
-                        showOverlay(getString(R.string.rebuild_progress, name));
-                        background.execute(new Runnable() {
-                            @Override
-                            public void run() {
-                                try {
-                                    Containers.recreate(getApplicationContext(), name);
-                                    runOnUiThread(new Runnable() {
-                                        @Override
-                                        public void run() {
-                                            hideOverlay();
-                                            startContainer(name);
-                                        }
-                                    });
-                                } catch (final Exception e) {
-                                    runOnUiThread(new Runnable() {
-                                        @Override
-                                        public void run() {
-                                            hideOverlay();
-                                            showError(getString(R.string.rebuild_failed), describe(e));
-                                        }
-                                    });
-                                }
-                            }
-                        });
-                    }
+                .setPositiveButton(R.string.rebuild_confirm, (dialog, which) -> {
+                    // 只重建这一个容器的 tab；别的容器会话继续跑
+                    dropTabs(MODE_CONTAINER, name);
+                    showOverlay(getString(R.string.rebuild_progress, name));
+                    background.execute(() -> {
+                        try {
+                            Containers.recreate(getApplicationContext(), name);
+                            runOnUiThread(() -> {
+                                hideOverlay();
+                                startContainer(name);
+                            });
+                        } catch (final Exception e) {
+                            runOnUiThread(() -> {
+                                hideOverlay();
+                                showError(getString(R.string.rebuild_failed), describe(e));
+                            });
+                        }
+                    });
                 })
                 .show();
     }
@@ -3192,12 +3049,7 @@ public class MainActivity extends Activity
         new AlertDialog.Builder(this)
                 .setTitle(R.string.about_title)
                 .setMessage(message)
-                .setNeutralButton(R.string.about_usage, new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                        openUrl(HELP_URL);
-                    }
-                })
+                .setNeutralButton(R.string.about_usage, (dialog, which) -> openUrl(HELP_URL))
                 .setPositiveButton(R.string.about_ok, null)
                 .show();
     }
@@ -3228,6 +3080,7 @@ public class MainActivity extends Activity
     }
 
     @Override
+    @SuppressLint("GestureBackNavigation") // API 33+ 走 installBackHandler 注册的平台回调；这里只兜底 API 26-32
     public void onBackPressed() {
         // API 33+ 已 opt-in 预测性返回，系统不会调这里；只为 API 26-32 服务。
         handleBack();

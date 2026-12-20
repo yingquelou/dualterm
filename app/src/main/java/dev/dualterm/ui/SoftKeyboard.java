@@ -2,7 +2,6 @@ package dev.dualterm.ui;
 
 import android.app.AlertDialog;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
@@ -22,6 +21,7 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import dev.dualterm.R;
 import dev.dualterm.term.TerminalView;
@@ -326,12 +326,7 @@ public final class SoftKeyboard {
 
     /** 固定区按键：直发转义序列（与原「⋯」面板同语义）。 */
     private void addFixedKey(LinearLayout row, final String label, final String sequence) {
-        addKey(row, label, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                host.terminal().sendRaw(sequence);
-            }
-        }, null, 11);
+        addKey(row, label, v -> host.terminal().sendRaw(sequence), null, 11);
     }
 
     private void renderAll() {
@@ -382,21 +377,13 @@ public final class SoftKeyboard {
                 final int keyIndex = i;
                 final KeySpec key = keys.get(i);
                 final boolean custom = !isDefaultKey(key);
-                addKey(crow, key.label, new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        onKey(key);
+                addKey(crow, key.label, v -> onKey(key), v -> {
+                    if (custom) {
+                        showEditDialog(keyIndex, key);
+                    } else {
+                        confirmRemoveDefaultKey(keyIndex, key);
                     }
-                }, new View.OnLongClickListener() {
-                    @Override
-                    public boolean onLongClick(View v) {
-                        if (custom) {
-                            showEditDialog(keyIndex, key);
-                        } else {
-                            confirmRemoveDefaultKey(keyIndex, key);
-                        }
-                        return true;
-                    }
+                    return true;
                 }, 14);
             }
             if (r == rows - 1) {
@@ -429,17 +416,9 @@ public final class SoftKeyboard {
     }
 
     private void addAddKey(LinearLayout row) {
-        addKey(row, K_ADD, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showEditDialog(-1, null);
-            }
-        }, new View.OnLongClickListener() {
-            @Override
-            public boolean onLongClick(View v) {
-                confirmRestoreDefaults();
-                return true;
-            }
+        addKey(row, K_ADD, v -> showEditDialog(-1, null), v -> {
+            confirmRestoreDefaults();
+            return true;
         }, 12);
         // ＋ 是功能键（打开添加对话框，不发字符）：绿描边与输入键区分，
         // 同款样式也用于键条的 ⌨ / ⛶
@@ -451,12 +430,7 @@ public final class SoftKeyboard {
         new AlertDialog.Builder(host.terminal().getContext())
                 .setTitle(R.string.kbd_restore_title)
                 .setMessage(R.string.kbd_restore_body)
-                .setPositiveButton(R.string.kbd_restore_confirm, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int w) {
-                        restoreDefaults();
-                    }
-                })
+                .setPositiveButton(R.string.kbd_restore_confirm, (d, w) -> restoreDefaults())
                 .setNegativeButton(R.string.button_cancel, null)
                 .show();
     }
@@ -465,12 +439,7 @@ public final class SoftKeyboard {
         new AlertDialog.Builder(host.terminal().getContext())
                 .setTitle(host.terminal().getContext().getString(R.string.kbd_remove_title, key.label))
                 .setMessage(R.string.kbd_remove_body)
-                .setPositiveButton(R.string.kbd_remove_confirm, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int w) {
-                        removeKey(keyIndex);
-                    }
-                })
+                .setPositiveButton(R.string.kbd_remove_confirm, (d, w) -> removeKey(keyIndex))
                 .setNegativeButton(R.string.button_cancel, null)
                 .show();
     }
@@ -524,12 +493,7 @@ public final class SoftKeyboard {
         addStep.setText(R.string.kbd_add_step);
         addStep.setTextSize(14);
         addStep.setAllCaps(false);
-        addStep.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                stepsBox.addView(makeStepRow(ctx, stepsBox, null));
-            }
-        });
+        addStep.setOnClickListener(v -> stepsBox.addView(makeStepRow(ctx, stepsBox, null)));
         box.addView(addStep);
 
         // 步骤可以很多：整个对话框可滚，内容矮时 ScrollView 不抢高度
@@ -543,23 +507,17 @@ public final class SoftKeyboard {
                 .setNegativeButton(R.string.button_cancel, null)
                 .setPositiveButton(R.string.button_ok, null)
                 .create();
-        dlg.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override
-            public void onShow(DialogInterface d) {
-                final AlertDialog dialog = (AlertDialog) d;
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
-                        new View.OnClickListener() {
-                            @Override
-                            public void onClick(View v) {
-                                List<Step> steps = collectSteps(stepsBox);
-                                if (steps == null) {
-                                    return;
-                                }
-                                commitEdit(existingIndex, buildLabel(etLabel, steps), steps);
-                                dialog.dismiss();
-                            }
-                        });
-            }
+        dlg.setOnShowListener(d -> {
+            final AlertDialog dialog = (AlertDialog) d;
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                    v -> {
+                        List<Step> steps = collectSteps(stepsBox);
+                        if (steps == null) {
+                            return;
+                        }
+                        commitEdit(existingIndex, buildLabel(etLabel, steps), steps);
+                        dialog.dismiss();
+                    });
         });
         dlg.show();
     }
@@ -577,7 +535,7 @@ public final class SoftKeyboard {
         // 自定义 item 布局：simple_spinner_item 的主题色解析在小米 HyperOS 上
         // 会解析出与深色对话框同色的文字（收起态五选项隐形、只有 ^X 可见），
         // spinner_item.xml 写死颜色绕开；数据层文本一直是对的（uiautomator 实证）
-        ArrayAdapter<String> adapter = new ArrayAdapter<String>(ctx,
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(ctx,
                 R.layout.spinner_item, modeLabels(ctx));
         adapter.setDropDownViewResource(R.layout.spinner_item);
         final Spinner sp = new Spinner(ctx);
@@ -611,12 +569,7 @@ public final class SoftKeyboard {
                 host.dp(40), ViewGroup.LayoutParams.WRAP_CONTENT);
         more.setLayoutParams(moreLp);
         more.setContentDescription(ctx.getString(R.string.kbd_step_ops));
-        more.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showStepMenu(ctx, stepsBox, row);
-            }
-        });
+        more.setOnClickListener(v -> showStepMenu(ctx, stepsBox, row));
 
         sp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
@@ -661,58 +614,34 @@ public final class SoftKeyboard {
         List<Runnable> ops = new ArrayList<>();
 
         labels.add(ctx.getString(R.string.kbd_insert_above));
-        ops.add(new Runnable() {
-            @Override
-            public void run() {
-                stepsBox.addView(makeStepRow(ctx, stepsBox, null), index);
-            }
-        });
+        ops.add(() -> stepsBox.addView(makeStepRow(ctx, stepsBox, null), index));
         labels.add(ctx.getString(R.string.kbd_insert_below));
-        ops.add(new Runnable() {
-            @Override
-            public void run() {
-                stepsBox.addView(makeStepRow(ctx, stepsBox, null), index + 1);
-            }
-        });
+        ops.add(() -> stepsBox.addView(makeStepRow(ctx, stepsBox, null), index + 1));
         if (index > 0) {
             labels.add(ctx.getString(R.string.kbd_move_up));
-            ops.add(new Runnable() {
-                @Override
-                public void run() {
-                    stepsBox.removeView(row);
-                    stepsBox.addView(row, index - 1);
-                }
+            ops.add(() -> {
+                stepsBox.removeView(row);
+                stepsBox.addView(row, index - 1);
             });
         }
         if (index < count - 1) {
             labels.add(ctx.getString(R.string.kbd_move_down));
-            ops.add(new Runnable() {
-                @Override
-                public void run() {
-                    stepsBox.removeView(row);
-                    stepsBox.addView(row, index + 1);
-                }
+            ops.add(() -> {
+                stepsBox.removeView(row);
+                stepsBox.addView(row, index + 1);
             });
         }
         if (count > 1) {
             labels.add(ctx.getString(R.string.kbd_delete_step));
-            ops.add(new Runnable() {
-                @Override
-                public void run() {
-                    stepsBox.removeView(row);   // 至少留一步
-                }
+            ops.add(() -> {
+                stepsBox.removeView(row);   // 至少留一步
             });
         }
 
         new AlertDialog.Builder(ctx)
                 .setTitle(ctx.getString(R.string.kbd_step_title, index + 1))
                 .setItems(labels.toArray(new String[0]),
-                        new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface d, int which) {
-                                ops.get(which).run();
-                            }
-                        })
+                        (d, which) -> ops.get(which).run())
                 .show();
     }
 
@@ -741,17 +670,14 @@ public final class SoftKeyboard {
         List<Step> steps = new ArrayList<>();
         for (int i = 0; i < stepsBox.getChildCount(); i++) {
             View rowView = stepsBox.getChildAt(i);
-            if (!(rowView instanceof LinearLayout)) {
+            if (!(rowView instanceof LinearLayout row)) {
                 continue;
             }
-            LinearLayout row = (LinearLayout) rowView;
             if (row.getChildCount() < 3
-                    || !(row.getChildAt(0) instanceof Spinner)
-                    || !(row.getTag() instanceof EditText)) {
+                    || !(row.getChildAt(0) instanceof Spinner sp)
+                    || !(row.getTag() instanceof EditText et)) {
                 continue;
             }
-            Spinner sp = (Spinner) row.getChildAt(0);
-            EditText et = (EditText) row.getTag();
             StepMode mode = StepMode.values()[sp.getSelectedItemPosition()];
             String value = et.getVisibility() == View.GONE
                     ? "" : et.getText().toString();
@@ -789,7 +715,7 @@ public final class SoftKeyboard {
             }
         } else if (steps.size() == 1 && first.mode == StepMode.CTRL
                 && label.length() == 2 && label.charAt(0) == '^') {
-            label = "^" + first.value.toUpperCase();
+            label = "^" + first.value.toUpperCase(Locale.ROOT);
         }
         return label.length() > 12 ? label.substring(0, 12) : label;
     }
@@ -807,12 +733,7 @@ public final class SoftKeyboard {
         if (existingIndex < 0 && customScroll != null) {
             // 新键排在键集末尾：超过行数上限时滚到底，刚加的键才看得见
             final ScrollView sv = customScroll;
-            sv.post(new Runnable() {
-                @Override
-                public void run() {
-                    sv.fullScroll(View.FOCUS_DOWN);
-                }
-            });
+            sv.post(() -> sv.fullScroll(View.FOCUS_DOWN));
         }
     }
 
@@ -840,12 +761,7 @@ public final class SoftKeyboard {
                 } catch (NumberFormatException e) {
                     return;   // 落盘内容被改坏的兜底，不应该走到
                 }
-                new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        runSteps(steps, next, new ByteArrayOutputStream());
-                    }
-                }, ms);
+                new Handler(Looper.getMainLooper()).postDelayed(() -> runSteps(steps, next, new ByteArrayOutputStream()), ms);
                 return;
             }
             byte[] b = s.mode.bytesOf(s.value);

@@ -33,10 +33,10 @@
 #     2026-12-12 又撞一次：Termux 把 proot 清到只剩 5.1.107.105，脚本按 .104 校验
 #     直接退出，CI 连「准备运行时」都过不去。钉版本随之升到 .105，total 612,737 → 613,349。
 #
-total	612805	整包：各桶之和 603,855 + 打包开销 8,950（zip 目录、签名块、对齐）；比上版 613,349 少 544：dex -551（编译链从 JDK 25 回到 17，见 dex 行）、meta +1、打包开销 +2、lib/arm64 +4（JNI 头改由 javac 生成，见该行）、lib/armeabi 与 res 未动。CI 侧实测 612,785（-20：lib 两桶 -12 / -7、meta -1，Linux 与本机 deflate 的差），见文件头
+total	612273	整包：各桶之和 603,131 + 打包开销 9,142；比 3.14.2 账本 612,805 少 532：dex -340、meta -1,148（1c3b920 清理匿名类与未用资源）、res +764（新增备份规则 XML，见 res 行）、打包开销 +192（随条目重排）
 lib/arm64-v8a	157842	proot 131,385 + talloc 14,970 + shmem 6,222 + ptyterm 3,972 + loader 1,293；真机主力 ABI，容器模式全靠它。比上版 +48：proot 从 5.1.107.104 升到 .105（上游清掉旧 deb，只能跟新版，未压缩大小不变、压缩后 +44），ptyterm 3,968 → 3,972（decisions 第 44 节：改 include javac 生成的头之后，包内 so 未压缩长度仍是 9,656、段布局与地址逐项一致，20 字节差异全在 .note.gnu.build-id，deflate 因此多 4 字节——语义为零的重建噪声，账本照实记）；CI 侧同桶 157,830（-12，deflate 差；3.14.2 的 Release 实测）
 lib/armeabi-v7a	134578	同上五件（proot 113,198，比上版 +18），32 位机型用；与 arm64 的 proot 由同一份源码编出；CI 侧 134,571（-7，deflate 差；3.14.2 的 Release 实测）
-dex	126633	全部 Java 代码（终端模拟、四种容器后端、自绘 UI），零依赖 + R8 后只剩一个 classes.dex。与 CI 完全一致（未压缩 252,968）。此前的 127,184 不是跨平台差：本机守护进程当时跑在环境里的 JDK 25 上，javac 25 让 R8 少合并 3 个类（MainActivity$3、MainActivity$Tab、StepMode），dex 多 1,068 字节。javac 已由 java.toolchain 钉到 17，见 decisions 第 42、43 节
-res	13381	布局、颜色、字符串、矢量图标；R8 已做资源收缩。本次未变
-meta	170500	resources.arsc 168,880 + AndroidManifest 1,450 + version-control-info 117（合计 170,447，另 53 是对齐）。3.14.1/31401 → 3.14.2/31402 只换了版本串的最后一位（长度不变），三件逐字节压缩后仍为 170,500，未重记
+dex	126293	全部 Java 代码（终端模拟、四种容器后端、自绘 UI），零依赖 + R8 后只剩一个 classes.dex。2026-12-20：1c3b920 清理后 126,633 → 126,293（-340）；此前 127,184 与 126,633 的差来自 javac 25→17，见 decisions 第 42 节
+res	14145	布局、颜色、字符串、矢量图标、备份规则 XML；R8 已做资源收缩。2026-12-20 新增 data_extraction_rules.xml 与 backup_rules.xml（Android 12+ 的云备份/换机迁移与 API 26-30 的备份一律排除），13,381 → 14,145（+764）
+meta	169352	resources.arsc 167,684 + AndroidManifest 1,499 + version-control-info 116（合计 169,299，另 53 是对齐）。2026-12-20：1c3b920 去掉未用资源使 resources.arsc 小 1,196，AndroidManifest 因新增备份规则/属性 +49，170,500 → 169,352；3.14.1/31401 → 3.14.2/31402 版本串未变
 assets	921	只有 runtime/README.txt；rootfs 已于 2026-11 移出包，这一桶本该一直这么小

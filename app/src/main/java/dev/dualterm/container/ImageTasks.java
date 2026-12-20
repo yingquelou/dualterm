@@ -402,8 +402,7 @@ public final class ImageTasks {
         if (next != null) {
             final long startedId = started.id;
             final Request request = next;
-            final State nextState = started;
-            notifyState(nextState);
+            notifyState(started);
             worker.execute(() -> execute(startedId, request, null));
         }
     }

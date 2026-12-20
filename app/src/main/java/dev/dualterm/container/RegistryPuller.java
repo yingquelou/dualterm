@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.Locale;
@@ -181,7 +182,7 @@ public final class RegistryPuller {
 
     /**
      * 换源设置的归一化。空 / null / "clear" / "官方" → ""（官方直连）；
-     * 裸域名自动补 https://（docker.1ms.run → https://docker.1ms.run）；
+     * 裸域名自动补 {@code https://} 前缀（{@code docker.1ms.run} → {@code https://docker.1ms.run}）；
      * 剥掉尾部斜杠与 /v2 后缀（用户常从文档里整段复制）；协议只收 http(s)，
      * http 放行是给局域网自建源留门。非法输入抛 IOException，消息直接给用户。
      */
@@ -243,7 +244,7 @@ public final class RegistryPuller {
      * abi 显式传参（不调 ContainerBootstrap.abi()），桌面可测。
      */
     public static boolean platformMatches(String abi, String os, String arch, String variant) {
-        if (os == null || !"linux".equals(os)) {
+        if (!"linux".equals(os)) {
             return false;
         }
         if (ContainerBootstrap.ABI_ARM64.equals(abi)) {
@@ -438,15 +439,12 @@ public final class RegistryPuller {
                     final String nextLabel = ctx.getString(R.string.pull_label_layer, i + 2, n);
                     report(progress, ctx.getString(R.string.pull_progress_prefetch, nextLabel));
                     final String tk = token;
-                    prefetch = new Thread(new Runnable() {
-                        @Override
-                        public void run() {
-                            try {
-                                downloadBlob(ctx, registryBase, ref.repo, tk, nextDigest, next,
-                                        null, nextLabel, isHub);
-                            } catch (IOException e) {
-                                prefetchErr[0] = e;
-                            }
+                    prefetch = new Thread(() -> {
+                        try {
+                            downloadBlob(ctx, registryBase, ref.repo, tk, nextDigest, next,
+                                    null, nextLabel, isHub);
+                        } catch (IOException e) {
+                            prefetchErr[0] = e;
                         }
                     }, "pull-prefetch");
                     prefetch.start();
@@ -471,10 +469,10 @@ public final class RegistryPuller {
                 cur = next;
             }
         } catch (IOException e) {
-            Containers.deleteRecursive(rootfs.getParentFile(), Containers.imagesDir(ctx));
+            Containers.deleteImageRootfs(ctx, rootfs);
             throw e;
         } catch (InterruptedException e) {
-            Containers.deleteRecursive(rootfs.getParentFile(), Containers.imagesDir(ctx));
+            Containers.deleteImageRootfs(ctx, rootfs);
             Thread.currentThread().interrupt();
             throw new ResException(Text.of(R.string.pull_err_interrupted), e);
         }
@@ -484,7 +482,7 @@ public final class RegistryPuller {
         // 完还没有任何用户数据，直接丢弃更干净）
         String problem = Containers.archProblem(ctx, rootfs);
         if (problem != null) {
-            Containers.deleteRecursive(rootfs.getParentFile(), Containers.imagesDir(ctx));
+            Containers.deleteImageRootfs(ctx, rootfs);
             throw new ResException(Text.of(R.string.pull_err_arch_mismatch, problem));
         }
 
@@ -778,7 +776,10 @@ public final class RegistryPuller {
                 try {
                     MessageDigest md = MessageDigest.getInstance("SHA-256");
                     long total = conn.getContentLength();
-                    Fs.ensureDir(dest.getParentFile());
+                    File parent = dest.getParentFile();
+                    if (parent != null) {
+                        Fs.ensureDir(parent);
+                    }
                     long done = 0;
                     long lastReport = 0;
                     try (InputStream in = conn.getInputStream();
@@ -850,7 +851,7 @@ public final class RegistryPuller {
                 int n;
                 while ((n = in.read(buf)) > 0) {
                     TaskCancel.check();
-                    out.append(new String(buf, 0, n, "UTF-8"));
+                    out.append(new String(buf, 0, n, StandardCharsets.UTF_8));
                     if (out.length() > 4 * 1024 * 1024) {
                         throw new ResException(Text.of(R.string.pull_err_manifest_too_big));
                     }

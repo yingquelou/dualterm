@@ -10,7 +10,6 @@
 <resources>
     <string name="app_name">DualTerm</string>
     <string name="mode_local">Local</string>
-    <string name="mode_container">Container</string>
     <!--
       菜单按钮的朗读文字。这里曾经是字符 "⋮"（当时它同时是按钮的 text）：
       读屏会把 U+22EE 念成「垂直省略号」而不是「菜单」，而图标现在改成了矢量，
@@ -470,10 +469,6 @@
     <string name="mirror_saved">Image sources saved: Hub %1$s / Alpine %2$s</string>
     <string name="mirror_official">direct official</string>
     <string name="mirror_failed">Save failed: %1$s</string>
-    <string name="pull_in_progress">Already pulling %1$s …</string>
-    <string name="pull_progress">Pulling %1$s …</string>
-    <string name="pull_done">Pulled %1$s (tap the image below for properties, or create a container from it)</string>
-    <string name="pull_failed">Pull failed</string>
     <string name="imp_no_picker">No file picker available: %1$s</string>
     <string name="imp_reading">Reading archive…</string>
     <string name="imp_read_failed">Could not read the file</string>
@@ -481,11 +476,6 @@
     <string name="imp_name_hint">Empty = use the name inside the archive, e.g. alpine:3.20</string>
     <string name="imp_title">Import image</string>
     <string name="imp_body">%1$s (%2$s)\n\nAccepts flat rootfs tars from docker export and layered tars from docker save (with .wh. whiteouts).\nThe image architecture must match the device: %3$s</string>
-    <string name="imp_progress">Importing image…</string>
-    <string name="imp_done_title">Import finished</string>
-    <string name="imp_done_body">Imported %1$s\nFormat: %2$s\nLayers: %3$d\n\nNext: tap it on the image page → \"New container from it\"; or in the console: docker run --name c1 %1$s</string>
-    <string name="imp_failed">Import failed</string>
-    <string name="about_ok_done">OK</string>
     <string name="ports_empty">Port is empty</string>
     <string name="ports_tcp_only">Only tcp ports are supported (%1$s)</string>
     <string name="ports_no_ipv6">IPv6 notation is not supported (%1$s)</string>
@@ -568,8 +558,6 @@
     <string name="cli_info_bind">%1$d global directories</string>
     <string name="cli_info_active_extra">" (active container %1$s has %2$d more of its own)"</string>
     <string name="cli_images_empty">(no images yet)\n</string>
-    <string name="cli_ps_up">Up (this session)</string>
-    <string name="cli_ps_exited">Exited</string>
     <string name="cli_ps_empty_all">(no containers yet; create one with docker run)\n</string>
     <string name="cli_ps_empty_running">(no running containers; add -a to see all)\n</string>
     <string name="cli_run_usage">docker: usage: docker run [--name NAME] [-v host:container] [-p port] [-e K=V] [-w dir] IMAGE [command…]\n</string>

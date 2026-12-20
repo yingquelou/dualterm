@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- 容器模式里 apk / apt / wget 需要联网 -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -19,13 +20,18 @@
     <!-- 声明但不主动申请：用户可以在系统设置里自己开，没开也不影响保活 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- 应用数据不参与云备份/换机迁移：API 31+ 由 dataExtractionRules、API 26-30 由 fullBackupContent 一律排除。
+         enableOnBackInvokedCallback(33) 与 dataExtractionRules(31) 只在对应版本生效，低版本忽略即可。 -->
     <application
         android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="false"
         android:theme="@style/AppTheme"
-        android:enableOnBackInvokedCallback="true">
+        android:enableOnBackInvokedCallback="true"
+        tools:targetApi="33">
 
         <activity
             android:name=".MainActivity"

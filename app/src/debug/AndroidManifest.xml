@@ -4,7 +4,8 @@
      命令执行，摆脱 UI 点按驱动。release 的 exported=false 不变。 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <application>
+    <!-- 图标等属性由主清单合并进来；单独检查覆盖清单会误报未设置 android:icon。 -->
+    <application tools:ignore="MissingApplicationIcon">
         <activity
             android:name="dev.dualterm.ui.ConsoleActivity"
             android:exported="true"

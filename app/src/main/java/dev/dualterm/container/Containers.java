@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -52,7 +53,7 @@ public final class Containers {
     private static final String KEY_MIRROR_ALPINE = "mirror_alpine"; // Alpine CDN 镜像源，空=dl-cdn
 
     /** 当前有活会话的容器名（运行态不落盘，进程死了就是没在跑）。 */
-    private static final Set<String> RUNNING = Collections.synchronizedSet(new HashSet<String>());
+    private static final Set<String> RUNNING = Collections.synchronizedSet(new HashSet<>());
 
     private Containers() {
     }
@@ -159,7 +160,7 @@ public final class Containers {
             return ImageConfig.EMPTY;
         }
         try {
-            return ImageConfig.parse(new String(Files.readAllBytes(f.toPath()), "UTF-8"));
+            return ImageConfig.parse(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
         } catch (Exception e) {
             // 读不出来就当镜像没写：这是可选信息，不该阻断启动
             return ImageConfig.EMPTY;
@@ -523,12 +524,7 @@ public final class Containers {
         ensureSpace(ctx, item.dir(ctx), sizeOf(ctx, img));
         try {
             RootfsSwap.swap(item.dir(ctx), img.rootfs, containersDir(ctx),
-                    new RootfsSwap.Fill() {
-                        @Override
-                        public void apply(File rootfs) {
-                            fillRuntimeDirs(rootfs);
-                        }
-                    });
+                    Containers::fillRuntimeDirs);
         } catch (IOException e) {
             // 底层消息是英文技术串（这个类不碰资源）；到这一层才翻成人话，
             // 技术原因仍然带着，排查时不用去翻源码
@@ -671,7 +667,7 @@ public final class Containers {
      */
     public static int imageState(Context ctx, String ref) {
         String name = normalizeImage(ref);
-        File dir = imageRootfs(ctx, name).getParentFile();
+        File dir = imageDir(ctx, name);
         File[] kids = dir.exists() ? dir.listFiles() : null;
         boolean hasDir = kids != null && kids.length > 0;
         if (findImage(ctx, name) != null) {
@@ -683,7 +679,7 @@ public final class Containers {
     /** 删掉一个未登记的镜像残留目录（含大小缓存），成功返回 true。 */
     public static boolean clearOrphanImage(Context ctx, String ref) {
         String name = normalizeImage(ref);
-        File dir = imageRootfs(ctx, name).getParentFile();
+        File dir = imageDir(ctx, name);
         deleteRecursive(dir, imagesDir(ctx));
         if (dir.exists()) {
             return false; // 目录被占用删不掉：注册表本来就没有，别动注册表
@@ -729,7 +725,10 @@ public final class Containers {
             return;
         }
         Image img = findImage(ctx, name);
-        deleteRecursive(img.rootfs.getParentFile(), imagesDir(ctx));
+        if (img == null) {
+            throw new IOException(ctx.getString(R.string.container_image_absent_short, name));
+        }
+        deleteRecursive(imageDir(ctx, name), imagesDir(ctx));
         cacheImageSize(ctx, name, -1); // 大小缓存一并清掉
         List<Image> list = images(ctx);
         for (int i = 0; i < list.size(); i++) {
@@ -796,7 +795,9 @@ public final class Containers {
                     && new File(old, "etc/alpine-release").exists()) {
                 report(progress, ctx.getString(R.string.container_migrating_rootfs));
                 File parent = target.getParentFile();
-                Fs.ensureDir(parent);
+                if (parent != null) {
+                    Fs.ensureDir(parent);
+                }
                 if (target.exists()) {
                     deleteRecursive(target, imagesDir(ctx));
                 }
@@ -849,7 +850,10 @@ public final class Containers {
             File stray = new File(new File(containerDir(ctx), item.name), "rootfs");
             if (stray.isDirectory() && existsInRootfs(item.rootfs(ctx), "bin/sh")) {
                 report(progress, ctx.getString(R.string.container_cleanup_dup, item.name));
-                deleteRecursive(stray.getParentFile(), containerDir(ctx));
+                File strayDir = stray.getParentFile();
+                if (strayDir != null) {
+                    deleteRecursive(strayDir, containerDir(ctx));
+                }
             }
         }
 
@@ -882,8 +886,9 @@ public final class Containers {
                         : null;
                 if (newHome != null && newHome.isDirectory()) {
                     File[] children = oldHome.listFiles();
-                    if (children != null && children.length > 0 && newHome.listFiles() != null
-                            && newHome.listFiles().length == 0) {
+                    File[] newChildren = newHome.listFiles();
+                    if (children != null && children.length > 0 && newChildren != null
+                            && newChildren.length == 0) {
                         report(progress, ctx.getString(R.string.container_migrating_home));
                         try {
                             copyTree(oldHome, newHome);
@@ -970,12 +975,12 @@ public final class Containers {
         String bestFile = null;
         while (m.find()) {
             String ver = m.group(1);
-            if (best == null || compareVersion(ver, best) > 0) {
+            if (ver != null && (best == null || compareVersion(ver, best) > 0)) {
                 best = ver;
                 bestFile = m.group(0);
             }
         }
-        if (bestFile == null) {
+        if (bestFile == null || best == null) {
             throw new IOException(ctx.getString(R.string.container_minirootfs_missing, base));
         }
 
@@ -988,7 +993,7 @@ public final class Containers {
         if (st == IMG_ORPHAN) {
             // 上次拉取中断的残留目录：清掉续拉，别让用户卡在「已存在但 rmi 不掉」
             report(progress, ctx.getString(R.string.container_cleanup_partial));
-            deleteRecursive(target.getParentFile(), imagesDir(ctx));
+            deleteRecursive(imageDir(ctx, ref), imagesDir(ctx));
         }
 
         report(progress, ctx.getString(R.string.container_downloading, bestFile));
@@ -1098,7 +1103,7 @@ public final class Containers {
                         break;
                     }
                 }
-                return new String(out.toByteArray(), "UTF-8");
+                return new String(out.toByteArray(), StandardCharsets.UTF_8);
             }
         } finally {
             TaskCancel.detach(conn);
@@ -1119,7 +1124,10 @@ public final class Containers {
             if (code != 200) {
                 throw new IOException(ctx.getString(R.string.container_http_failed, code, url));
             }
-            Fs.ensureDir(dest.getParentFile());
+            File parent = dest.getParentFile();
+            if (parent != null) {
+                Fs.ensureDir(parent);
+            }
             try (InputStream in = conn.getInputStream();
                  OutputStream out = Files.newOutputStream(dest.toPath())) {
                 byte[] buf = new byte[64 * 1024];
@@ -1161,7 +1169,7 @@ public final class Containers {
         File shim = new File(rootfs, "usr/local/bin/docker");
         if (shim.isFile() && shim.length() <= 4096) {
             try {
-                String head = new String(Files.readAllBytes(shim.toPath()), "UTF-8");
+                String head = new String(Files.readAllBytes(shim.toPath()), StandardCharsets.UTF_8);
                 if (head.contains("DualTerm")) {
                     //noinspection ResultOfMethodCallIgnored
                     shim.delete();
@@ -1238,7 +1246,10 @@ public final class Containers {
                     ? new File(srcRoot, ts.substring(1))
                     : new File(src.getParentFile(), ts);
             if (resolved.isFile()) {
-                Fs.ensureDir(dst.getParentFile());
+                File parent = dst.getParentFile();
+                if (parent != null) {
+                    Fs.ensureDir(parent);
+                }
                 Files.copy(resolved.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING);
                 //noinspection ResultOfMethodCallIgnored
                 dst.setExecutable(resolved.canExecute(), true);
@@ -1278,7 +1289,10 @@ public final class Containers {
         }
 
         if (link) {
-            Fs.ensureDir(dst.getParentFile());
+            File parent = dst.getParentFile();
+            if (parent != null) {
+                Fs.ensureDir(parent);
+            }
             try {
                 Path target = Files.readSymbolicLink(srcPath);
                 //noinspection ResultOfMethodCallIgnored
@@ -1301,7 +1315,10 @@ public final class Containers {
             }
             return;
         }
-        Fs.ensureDir(dst.getParentFile());
+        File parent = dst.getParentFile();
+        if (parent != null) {
+            Fs.ensureDir(parent);
+        }
         Files.copy(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING,
                 LinkOption.NOFOLLOW_LINKS);
     }
@@ -1365,10 +1382,21 @@ public final class Containers {
         target.delete();
     }
 
+    /** 删掉镜像 rootfs 所在的整个镜像目录（rootfs 的父目录）。 */
+    public static void deleteImageRootfs(Context ctx, File rootfs) {
+        File dir = rootfs.getParentFile();
+        if (dir != null) {
+            deleteRecursive(dir, imagesDir(ctx));
+        }
+    }
+
     private static void writeText(File file, String content) {
         try {
-            Fs.ensureDir(file.getParentFile());
-            Files.write(file.toPath(), content.getBytes("UTF-8"));
+            File parent = file.getParentFile();
+            if (parent != null) {
+                Fs.ensureDir(parent);
+            }
+            Files.write(file.toPath(), content.getBytes(StandardCharsets.UTF_8));
         } catch (IOException ignored) {
             // 写不进去时上层会在启动时暴露更具体的错误
         }

@@ -4,7 +4,7 @@ import android.content.Context;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -53,7 +53,7 @@ public final class DockerCli {
                     return info(ctx);
                 case "images":
                 case "image":
-                    return images(ctx, rest);
+                    return images(ctx);
                 case "ps":
                     return ps(ctx, rest);
                 case "run":
@@ -129,7 +129,7 @@ public final class DockerCli {
         return sb.toString();
     }
 
-    private static String images(Context ctx, String[] args) {
+    private static String images(Context ctx) {
         List<Containers.Image> list = Containers.images(ctx);
         StringBuilder sb = new StringBuilder();
         sb.append(pad("REPOSITORY", 16)).append(pad("TAG", 10))
@@ -153,6 +153,7 @@ public final class DockerCli {
         for (String a : args) {
             if ("-a".equals(a) || "--all".equals(a)) {
                 all = true;
+                break;
             }
         }
         List<Containers.Item> items = Containers.items(ctx);
@@ -278,8 +279,8 @@ public final class DockerCli {
                         e.getMessage())).append('\n');
             }
         }
-        String target = Containers.findImage(ctx, image) != null
-                ? Containers.findImage(ctx, image).name : Containers.normalizeImage(image);
+        Containers.Image found = Containers.findImage(ctx, image);
+        String target = found != null ? found.name : Containers.normalizeImage(image);
         sb.append(idOf(item.name)).append('\n');
         sb.append(ctx.getString(R.string.cli_created, item.name, target));
         if (!mappings.isEmpty()) {
@@ -371,7 +372,7 @@ public final class DockerCli {
         if ("stop".equals(verb)) {
             return ctx.getString(R.string.cli_stop_ui_only, name);
         }
-        return ctx.getString(R.string.cli_start_ui_hint, name, name);
+        return ctx.getString(R.string.cli_start_ui_hint, name);
     }
 
     private static String rm(Context ctx, String[] args) {
@@ -395,7 +396,7 @@ public final class DockerCli {
             // tab，硬删会留下被 proot 占着的目录）；「活动容器但已停」允许删，
             // 删除后的活动容器落位由 Containers.remove 统一处理。
             if (item.isRunning()) {
-                sb.append(ctx.getString(R.string.cli_rm_busy, name, name));
+                sb.append(ctx.getString(R.string.cli_rm_busy, name));
                 continue;
             }
             if (!Containers.remove(ctx, name)) {
@@ -480,7 +481,7 @@ public final class DockerCli {
         try {
             ImageTasks.Outcome out = ImageTasks.get(ctx).runBlocking(
                     ImageTasks.Request.importArchive(file, refHint),
-                    message -> note(message));
+                    DockerCli::note);
             if (out.busy) {
                 return out.message;
             }
@@ -576,7 +577,7 @@ public final class DockerCli {
             ProgressSink sink = progressSink;
             ImageTasks.Outcome out = ImageTasks.get(ctx).runBlocking(
                     ImageTasks.Request.pull(args[0]),
-                    sink == null ? null : message -> sink.line(message));
+                    sink == null ? null : sink::line);
             if (out.busy) {
                 return out.message;
             }
@@ -646,7 +647,7 @@ public final class DockerCli {
         // 直接裁掉——alpine:3.20 和 alpine:3.24 因此算出同一个 ID。
         try {
             java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
-            byte[] d = md.digest(name.getBytes("UTF-8"));
+            byte[] d = md.digest(name.getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder(12);
             for (int i = 0; i < 6; i++) {
                 sb.append(Character.forDigit((d[i] >> 4) & 0xF, 16));
@@ -658,9 +659,9 @@ public final class DockerCli {
             for (int i = 0; i < name.length(); i++) {
                 h = 31 * h + name.charAt(i);
             }
-            String hex = Long.toHexString(h);
+            StringBuilder hex = new StringBuilder(Long.toHexString(h));
             while (hex.length() < 12) {
-                hex = "0" + hex;
+                hex.insert(0, '0');
             }
             return hex.substring(hex.length() - 12);
         }

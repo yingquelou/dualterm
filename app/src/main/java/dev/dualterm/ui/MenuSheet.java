@@ -157,12 +157,7 @@ public final class MenuSheet {
                 final int idx = i;
                 TextView row = addRow(rowsBox, groups.get(i).title, false);
                 A11y.asButton(row);
-                row.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        showPopup(anchor, groups, idx);
-                    }
-                });
+                row.setOnClickListener(v -> showPopup(anchor, groups, idx));
             }
         } else {
             final Group g = groups.get(groupIndex);
@@ -170,22 +165,14 @@ public final class MenuSheet {
             TextView back = addRow(rowsBox, "‹ " + g.title, true);
             // "‹" 读出来只是个标点，朗读文字换成动作本身，组名保留
             A11y.asButton(back, activity.getString(R.string.menu_back_a11y, g.title));
-            back.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    showPopup(anchor, groups, -1);
-                }
-            });
+            back.setOnClickListener(v -> showPopup(anchor, groups, -1));
             for (int i = 0; i < g.ids.length; i++) {
                 final int id = g.ids[i];
                 TextView row = addRow(rowsBox, g.labels[i], false);
                 A11y.asButton(row);
-                row.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        dismiss();
-                        host.onMenuAction(id);
-                    }
+                row.setOnClickListener(v -> {
+                    dismiss();
+                    host.onMenuAction(id);
                 });
             }
         }
