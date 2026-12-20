@@ -1,0 +1,3 @@
+New: local shell start config - interactive shell or custom command, working directory and environment variables.
+New: save multiple named start configs for containers and the local shell; pick one from the saved list, load it back to edit and save over it, or delete it.
+Improved: saving a start config marks it pending without cutting off the running session; apply all pending changes with one restart. An invalid working directory falls back to the app home, and user environment variables override built-in ones.
